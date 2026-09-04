@@ -1,0 +1,17 @@
+{
+  "input": {
+    "tags": [
+      "y",
+      "x"
+    ],
+    "nested": {
+      "note": "n",
+      "flag": false
+    },
+    "count": 42,
+    "kind": "kit-example.v1",
+    "id": "b"
+  },
+  "canonical_utf8": "{\"count\":42,\"id\":\"b\",\"kind\":\"kit-example.v1\",\"nested\":{\"flag\":false,\"note\":\"n\"},\"tags\":[\"y\",\"x\"]}",
+  "sha256": "b02f97c8262621c72ca391a0801110c29105fed36df79af49d641235c0e2ee3c"
+}

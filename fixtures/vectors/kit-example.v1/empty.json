@@ -1,0 +1,14 @@
+{
+  "input": {
+    "kind": "kit-example.v1",
+    "id": "",
+    "tags": [],
+    "count": 0,
+    "nested": {
+      "flag": false,
+      "note": ""
+    }
+  },
+  "canonical_utf8": "{\"count\":0,\"id\":\"\",\"kind\":\"kit-example.v1\",\"nested\":{\"flag\":false,\"note\":\"\"},\"tags\":[]}",
+  "sha256": "d4b015122e9749249e34a2680d13000c4dffdb9566f7ef42a4d8206f85be2d93"
+}

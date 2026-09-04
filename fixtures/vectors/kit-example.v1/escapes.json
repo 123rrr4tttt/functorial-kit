@@ -1,0 +1,19 @@
+{
+  "input": {
+    "kind": "kit-example.v1",
+    "id": "é",
+    "tags": [
+      "日本",
+      "\u0001ctrl",
+      "quote\"back\\slash",
+      "/slash"
+    ],
+    "count": -9007199254740991,
+    "nested": {
+      "flag": false,
+      "note": "line\nbreak\ttab\u001f"
+    }
+  },
+  "canonical_utf8": "{\"count\":-9007199254740991,\"id\":\"é\",\"kind\":\"kit-example.v1\",\"nested\":{\"flag\":false,\"note\":\"line\\nbreak\\ttab\\u001f\"},\"tags\":[\"日本\",\"\\u0001ctrl\",\"quote\\\"back\\\\slash\",\"/slash\"]}",
+  "sha256": "9da2e4af4a61e4dccc5c39b5173925add659c12f1b9fc09144c7c6e0d9830665"
+}

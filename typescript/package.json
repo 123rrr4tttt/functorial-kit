@@ -1,0 +1,33 @@
+{
+  "name": "functorial-kit",
+  "version": "0.1.0",
+  "description": "Core primitives, law-suite templates, architecture gates, and scaffold for functorial programming in TypeScript.",
+  "license": "MIT",
+  "type": "module",
+  "exports": {
+    ".": {
+      "types": "./dist/src/index.d.ts",
+      "default": "./dist/src/index.js"
+    }
+  },
+  "bin": {
+    "functorial-kit": "./dist/bin/functorial-kit.js"
+  },
+  "files": [
+    "dist",
+    "README.md"
+  ],
+  "scripts": {
+    "build": "tsc -p tsconfig.build.json",
+    "typecheck": "tsc --noEmit",
+    "test": "pnpm run build && node --test \"tests/**/*.test.ts\""
+  },
+  "peerDependencies": {
+    "fast-check": "^4.0.0"
+  },
+  "devDependencies": {
+    "@types/node": "^24.0.0",
+    "fast-check": "^4.5.0",
+    "typescript": "^5.9.0"
+  }
+}

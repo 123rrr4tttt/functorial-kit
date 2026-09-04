@@ -1,0 +1,14 @@
+{
+  "version": "kit-shapes.v1",
+  "description": "Cross-project shape registry. `recognize` reads this before writing a new representation. A project realizing a registered shape without the kit module adds a sketch entry with a DEVIATION witness.",
+  "shapes": [
+    { "shape": "codec", "realization": { "typescript": "functorial-kit#defineCodec", "python": "functorial_kit.define_codec", "rust": "functorial_kit::Codec::define" }, "laws": ["describeCodecLaws", "codec_laws", "codec_laws!"], "projects": [] },
+    { "shape": "anchor", "realization": { "typescript": "functorial-kit#anchorOf/driftOf", "python": "functorial_kit.anchor_of/drift_of", "rust": "functorial_kit::anchor_of/drift_of" }, "laws": ["describeAnchorLaws", "anchor_laws", "anchor_laws!"], "projects": [] },
+    { "shape": "views-fold", "realization": { "typescript": "functorial-kit#foldOrdered", "python": "functorial_kit.fold_ordered", "rust": "functorial_kit::fold_ordered" }, "laws": ["describeFoldLaws", "fold_laws", "fold_laws!"], "projects": [] },
+    { "shape": "capability-interface", "realization": { "typescript": "interface + describePortLaws", "python": "Protocol + port_laws", "rust": "trait + port_laws!" }, "laws": ["describePortLaws", "port_laws", "port_laws!"], "projects": [] },
+    { "shape": "closed-vocabulary", "realization": { "typescript": "functorial-kit#defineVocabulary", "python": "functorial_kit.define_vocabulary + Literal", "rust": "functorial_kit::vocabulary!" }, "laws": [], "projects": [] },
+    { "shape": "failure-family", "realization": { "typescript": "functorial-kit#defineFailureFamily", "python": "functorial_kit.define_failure_family", "rust": "functorial_kit::failure_family!" }, "laws": ["[FAILURE_PRESERVED] via port laws"], "projects": [] },
+    { "shape": "derived-value", "realization": { "typescript": "functorial-kit#derived", "python": "functorial_kit.derived", "rust": "functorial_kit::derived" }, "laws": [], "projects": [] },
+    { "shape": "core-upgrade", "realization": { "rust": "crate exposed as wasm or a CLI speaking a versioned command ADT" }, "laws": ["interpreter homomorphism in the shell's law suite"], "projects": [] }
+  ]
+}

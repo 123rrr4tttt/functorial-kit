@@ -1,0 +1,18 @@
+{
+  "input": {
+    "kind": "kit-example.v1",
+    "id": "😀",
+    "tags": [
+      "￿",
+      "😀",
+      ""
+    ],
+    "count": 9007199254740991,
+    "nested": {
+      "flag": true,
+      "note": ""
+    }
+  },
+  "canonical_utf8": "{\"count\":9007199254740991,\"id\":\"😀\",\"kind\":\"kit-example.v1\",\"nested\":{\"flag\":true,\"note\":\"\"},\"tags\":[\"￿\",\"😀\",\"\"]}",
+  "sha256": "5f16c4e93ffd4e75c63e62bbb9086ae6cf6687b595f2a044462c97b94a82e4b0"
+}
