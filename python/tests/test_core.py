@@ -1,12 +1,18 @@
+import json
 from pathlib import Path
 
 from hypothesis import strategies as st
 
 from functorial_kit import (
+    AuthoritativeWriteReturn,
     Failure,
     FoldSpec,
     KitExample,
     Nested,
+    NonAuthoritativeDict,
+    NonAuthoritativeReturn,
+    PreparedCommandReturn,
+    CanonicalReadReturn,
     anchor_laws,
     anchor_of,
     canonicalize,
@@ -80,8 +86,47 @@ class TestPrimitives:
         assert v.has("x") and not v.has("z") and not v.has(1)
 
     def test_INVARIANT__derived_marked(self) -> None:
-        d = derived("view", {"n": 1})
-        assert d.authoritative is False and is_non_authoritative(d)
+        d = derived("view", {"n": 1}, fact_source="canonical.records")
+        assert d.authoritative is False and d.reverse_write is False
+        assert d.fact_source == "canonical.records" and is_non_authoritative(d)
+
+    def test_COMPATIBILITY__non_authoritative_dict_preserves_json_abi(self) -> None:
+        original = {"n": 1, "items": ["a", "b"]}
+        marked = NonAuthoritativeDict(
+            original,
+            derived_as="generated_evidence",
+            fact_source="canonical.records",
+        )
+        assert isinstance(marked, dict)
+        assert marked == original
+        assert json.dumps(marked, separators=(",", ":")) == json.dumps(
+            original, separators=(",", ":")
+        )
+        assert marked.authoritative is False and marked.reverse_write is False
+        assert marked.fact_source == "canonical.records" and is_non_authoritative(marked)
+
+    def test_INVARIANT__semantic_return_metadata_is_explicit(self) -> None:
+        projection = NonAuthoritativeReturn(
+            derived_as="view",
+            fact_source="canonical.records",
+            witness="test:view projection",
+        )
+        command = PreparedCommandReturn(
+            effect_boundary="delivery.port",
+            witness="test:command is not executed",
+        )
+        read = CanonicalReadReturn(
+            canonical_owner="record.store",
+            witness="test:canonical readback",
+        )
+        write = AuthoritativeWriteReturn(
+            canonical_writer="record.store",
+            witness="test:canonical write receipt",
+        )
+        assert projection.authoritative is False and projection.reverse_write is False
+        assert command.effect_boundary == "delivery.port"
+        assert read.canonical_owner == "record.store"
+        assert write.canonical_writer == "record.store"
 
     def test_INVARIANT__drift_sorted(self) -> None:
         d = drift_of(anchor_of(["b", "a", "a"]), ["c", "a", "d"])

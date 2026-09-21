@@ -21,7 +21,7 @@ This file is the contract the three realizations are checked against; the golden
 `version` is an exact literal; parsers reject anything else. `baseline` is optional; when
 present, violations listed in it are tolerated and entries that no longer hit fail as stale.
 
-## Registries — `registries/*.json` (append-only, one file per kind)
+## Registries — `registries/*.json` (current declarations, one file per kind)
 
 | File | Version literal | Entry |
 | --- | --- | --- |
@@ -32,6 +32,77 @@ present, violations listed in it are tolerated and entries that no longer hit fa
 
 Registry completeness is bidirectional: every declaration in source has an entry with equal
 members; every entry has a declaration in source.
+Contribution sync may update or remove its own unchanged generated entries when their
+authoritative declarations change. Unmanaged entries and frozen historical records are
+not removed by sync; incompatible semantic changes still require explicit version identities.
+
+## Explicit contributions (TypeScript and Python)
+
+A contribution owns an `id`, an authored `owner`, native declarations and an optional factory.
+`defineContribution` / `define_contribution` do not invoke the factory. Composition collects
+all structural issues into a kit Failure before exposing successful assembly. The supplied
+order is authoritative: `dependsOn` / `depends_on` references earlier contributions; object
+references are resolved against all contributed objects and may refer forward. Empty
+composition is valid. Explicit assembly invokes only present factories, in order, returning
+their native bindings without interpreting domain behavior.
+
+Native definitions use `defineNativeContribution` / `define_native_contribution` with a
+factory-free `ProjectedContributionSpec`, an explicit native assembler and binding validator.
+The native result retains its definition and projected declaration; project consumers use
+that same definition. An assembler may return the kit Failure directly; that Failure is
+returned unchanged and binding validation is skipped. Codec projections carry only registry
+identity (`name` and `discriminant`), so one native contribution may register real codecs
+for distinct payload types without exporting serialization through the catalog boundary. Whole-catalog composition resolves cross-contribution references before
+consumption. Binding validation checks the project's actual identities and capabilities;
+projection success alone is not runtime permission or law evidence.
+
+Objects carry `{id, kind, owner, references?}`. `kind` is project vocabulary: native types,
+Fields and relations can be added without teaching the kit a fixed business ontology. A
+registered object descriptor is not a substitute for its actual native type or implementation.
+Port v1 projections contain only `name`; extra native port metadata is not compared or
+certified by that projection. Same-name registry declarations, including repeats within one
+contribution, may share exactly equal projected metadata; differing metadata,
+duplicate contribution or object IDs, conflicting codec discriminants, missing references
+and dependency-order violations reject composition. A closed vocabulary remains a known
+member set for the actual build, even when development extends it.
+
+Sketch inputs pair a contributed `objectId` (`object_id` in Python) with an authored `entry`.
+The object must belong to that contribution and owns at most one sketch. The output unwraps
+the entry into the existing `kit-sketches.v1` format; laws and authority are never inferred.
+
+The explicit catalog export is `contributionCatalog` / `contribution_catalog`, containing
+`contributions` and optional registry-directory and sketch-path overrides. The CLI's check
+mode is read-only; sync plans all changes before writing and preserves unmanaged contents.
+Identical existing entries can be adopted. A generated `.functorial/contributions.json` record
+tracks managed identities and their last generated content, so a changed human entry is a
+conflict rather than implicit permission to overwrite it. It is not a domain receipt, gate
+waiver, or evidence of assembly. Catalog imports are trusted code, not sandboxed plugins;
+keep imports inert and put native construction inside explicit factories.
+
+Both contribution shells use ownership version `kit.contributions.sync.v1`. Its `registries`
+maps each registry kind and entry name to `{content}`; `sketches` maps contributed object IDs
+to `{content, entry_index}`. Distinct objects may own identical sketch contents at distinct
+positions. Modified or missing managed sketches are conflicts. Generated JSON uses recursively
+sorted keys, two-space indentation, UTF-8 and a trailing newline, so either host can check the
+same projection without rewriting it solely for formatting.
+
+`contributions inspect` emits `kit.contributions.inspect.v1` from the same declarations.
+An optional `--id` selects a contribution or an object it owns. Explicit dependency and
+reference edges are distinguished from lexical source/test matches; those matches contain
+relative paths, one-based lines and matched terms, not inferred semantic authority. Both
+hosts report `complete_dependency_graph: false`, missing search paths, total match counts
+and whether the 100-match source/test display limits truncate candidates. Inspection does
+not invoke factories or maintain a second index. Static import graphs are also derived code
+observations: they cannot infer or overwrite contribution identities, owners, permissions,
+ordered dependencies or law witnesses. Interpret import evidence using the existing project
+boundaries, keeping type dependencies distinct from runtime dependencies. Compare analyzer
+differences against those semantics; reproducing an old scanner's false positives or omissions
+is not a framework law. Neither navigation nor an import graph alone justifies skipping gates.
+
+Maintain definitions, consumers, registrations and witnesses as one coherent change. Run
+behavior checks during editing and required gates on the integrated result. Reuse valid
+results only while their actual dependencies and environmental conditions remain applicable.
+Never rewrite baselines or frozen records to make synchronization succeed.
 
 ## Source declarations the architecture scanner recognizes
 
@@ -50,11 +121,11 @@ members; every entry has a declaration in source.
 | Gate | Fails when |
 | --- | --- |
 | `import-direction` | a file under `core_paths` imports from `shell_paths`, or from a path containing `/shell/`, `/adapters/`, `/features/` |
-| `no-throw-in-core` | a file under `core_paths` contains `throw` / `raise` / `panic!` / `.unwrap()` / `.expect(` outside a line marked `kit:boundary` |
+| `no-throw-in-core` | a file under `core_paths` contains `throw` / `raise` / `panic!` / `.unwrap()` / `.expect(` outside a registered boundary; new Python boundaries declare `owner`, permitted `class`, registered `failure_family` (or `none` for a programmer defect), and a `test:` witness |
 | `registry-complete` | a declaration is missing from its registry, or a registry entry has no declaration, or members differ |
 | `one-representation` | two vocabularies or failure families declare the same member set; two codecs share a discriminant |
 | `fakes-run-laws` | a test double for a registered port is not referenced from a file that calls the port law suite for that port |
-| `derived-marked` | an exported `build*|plan*|preflight*|simulate*` function neither mentions `NonAuthoritative` in its signature nor calls `derived(` |
+| `derived-marked` | an exported `build*|plan*|preflight*|simulate*` function lacks a boxed/dict-compatible marker with `fact_source`, or ABI-preserving `NonAuthoritativeReturn` / `PreparedCommandReturn` / `CanonicalReadReturn` / `AuthoritativeWriteReturn` metadata with a present `test:` witness |
 | `sketch-valid` | `sketches.json` is malformed, or a `test:` witness does not appear in any test file |
 
 Duplicate-helper detection (same helper name in ≥3 files) is reported under `one-representation`
@@ -100,8 +171,18 @@ A failure is a plain value, never an exception, inside core:
 
 ## Non-authoritative marker
 
-`{ authoritative: false, derived_as: <kind>, value }` with `derived_as` from the closed
-vocabulary `view | plan | preflight | simulation | external_claim`.
+`{ authoritative: false, reverse_write: false, derived_as: <kind>, fact_source, value }`
+with `derived_as` from the closed vocabulary
+`view | plan | preflight | simulation | external_claim | generated_evidence`.
+Existing public dictionary ABIs may use `NonAuthoritativeDict`. Existing non-dictionary ABIs
+may use `typing.Annotated[T, NonAuthoritativeReturn(...)]`; this is a type-level witness and
+does not change the runtime value. Prepared commands, canonical reads, and canonical writes
+use their corresponding return metadata and are not derived values.
+
+Projects whose runtime does not depend on the kit package may use the equivalent standard-library
+metadata form: `Annotated[T, "kit:non-authoritative derived_as=view fact_source=<owner> witness=test:<id>"]`.
+The other tags are `kit:prepared-command`, `kit:canonical-read`, and
+`kit:authoritative-write`, with the same fields as their object metadata counterparts.
 
 ## Anchor
 

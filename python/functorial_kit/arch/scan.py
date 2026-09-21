@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
+import ast
 import re
+import shlex
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 from typing import Literal, get_args
@@ -65,7 +67,6 @@ class ScanInput:
 
 
 _RE_IMPORT = re.compile(r"^(?P<indent>[ \t]*)(?:from\s+(?P<mod>[\w.]+)\s+import\b|import\s+(?P<mod2>[\w.]+))", re.M)
-_RE_RAISE = re.compile(r"\braise\b")
 _RE_VOCAB = re.compile(r"define_vocabulary\(\s*['\"]([^'\"]+)['\"]\s*,\s*(\([^)]*\)|get_args\((\w+)\))")
 _RE_FAMILY = re.compile(r"define_failure_family\(\s*['\"]([^'\"]+)['\"]\s*,\s*(\([^)]*\)|get_args\((\w+)\))")
 _RE_CODEC = re.compile(r"define_codec\(([\s\S]*?)\bparse\s*=")
@@ -73,14 +74,149 @@ _RE_PORT = re.compile(r"^class\s+([A-Z]\w*)\s*\((?:[\w.]*\bProtocol\b|ABC)\b", r
 _RE_DERIVED = re.compile(r"^def\s+((?:build|plan|preflight|simulate)\w*)\s*\(([^)]*)\)\s*(?:->\s*([^:]+))?:", re.M)
 _RE_HELPER = re.compile(r"^def\s+(_?[a-z]\w*)\s*\(", re.M)
 _RE_PORT_LAWS = re.compile(r"port_laws\(\s*['\"]([^'\"]+)['\"]")
+_RE_BOUNDARY = re.compile(r"#\s*kit:boundary(?:\s+(.*))?$")
+
+_BOUNDARY_CLASSES = frozenset(
+    {
+        "SHELL_BOUNDARY_EXCEPTION",
+        "LEGACY_COMPATIBILITY_EXCEPTION",
+        "PROGRAMMER_DEFECT",
+    }
+)
+_SEMANTIC_RETURN_MARKERS = {
+    "NonAuthoritativeReturn": ("derived_as", "fact_source", "witness"),
+    "PreparedCommandReturn": ("effect_boundary", "witness"),
+    "CanonicalReadReturn": ("canonical_owner", "witness"),
+    "AuthoritativeWriteReturn": ("canonical_writer", "witness"),
+}
+_SEMANTIC_RETURN_TAGS = {
+    "kit:non-authoritative": "NonAuthoritativeReturn",
+    "kit:prepared-command": "PreparedCommandReturn",
+    "kit:canonical-read": "CanonicalReadReturn",
+    "kit:authoritative-write": "AuthoritativeWriteReturn",
+}
 
 
 def _under(path: str, roots: Sequence[str]) -> bool:
     return any(path == r or path.startswith(r.rstrip("/") + "/") for r in roots)
 
 
+def _under_core(path: str, inp: ScanInput) -> bool:
+    """Shell paths take precedence over an enclosing core path."""
+
+    return _under(path, inp.config.core_paths) and not _under(
+        path, inp.config.shell_paths
+    )
+
+
 def _line_of(text: str, index: int) -> int:
     return text.count("\n", 0, index) + 1
+
+
+def _boundary_fields(line: str) -> dict[str, str] | None:
+    match = _RE_BOUNDARY.search(line)
+    if not match:
+        return None
+    payload = match.group(1)
+    if not payload:
+        return {}
+    fields: dict[str, str] = {}
+    try:
+        tokens = shlex.split(payload)
+    except ValueError:
+        return {"__invalid__": "unparseable"}
+    if not any("=" in token for token in tokens):
+        return {}
+    for token in tokens:
+        if "=" not in token:
+            return {"__invalid__": "expected key=value fields"}
+        key, value = token.split("=", 1)
+        if not key or not value or key in fields:
+            return {"__invalid__": "empty or duplicate field"}
+        fields[key] = value
+    return fields
+
+
+def _structured_boundary_error(
+    fields: Mapping[str, str],
+    inp: ScanInput,
+) -> str | None:
+    required = {"owner", "class", "failure_family", "witness"}
+    if "__invalid__" in fields:
+        return fields["__invalid__"]
+    if set(fields) != required:
+        return "fields must be owner,class,failure_family,witness"
+    if fields["class"] not in _BOUNDARY_CLASSES:
+        return "class is not a permitted boundary classification"
+    family = fields["failure_family"]
+    registered = set(inp.registries.failures.members_by_name())
+    if family == "none" and fields["class"] != "PROGRAMMER_DEFECT":
+        return "failure_family=none is only valid for PROGRAMMER_DEFECT"
+    if family != "none" and family not in registered:
+        return "failure_family is not registered"
+    witness = fields["witness"]
+    if not witness.startswith("test:"):
+        return "witness must start with test:"
+    test_text = "\n".join(t.text for t in inp.tests)
+    if witness.removeprefix("test:") not in test_text:
+        return "witness is absent from test sources"
+    return None
+
+
+def _annotation_marker(annotation: str) -> tuple[str, dict[str, str]] | None:
+    try:
+        tree = ast.parse(annotation, mode="eval")
+    except SyntaxError:
+        return None
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Constant) and isinstance(node.value, str) and node.value.startswith("kit:"):
+            try:
+                tokens = shlex.split(node.value)
+            except ValueError:
+                return "NonAuthoritativeReturn", {"__invalid__": "unparseable string metadata"}
+            if not tokens or tokens[0] not in _SEMANTIC_RETURN_TAGS:
+                continue
+            fields: dict[str, str] = {}
+            for token in tokens[1:]:
+                if "=" not in token:
+                    return _SEMANTIC_RETURN_TAGS[tokens[0]], {"__invalid__": "expected key=value string metadata"}
+                key, value = token.split("=", 1)
+                if not key or not value or key in fields:
+                    return _SEMANTIC_RETURN_TAGS[tokens[0]], {"__invalid__": "empty or duplicate string metadata"}
+                fields[key] = value
+            return _SEMANTIC_RETURN_TAGS[tokens[0]], fields
+        if not isinstance(node, ast.Call):
+            continue
+        func = node.func
+        name = func.id if isinstance(func, ast.Name) else func.attr if isinstance(func, ast.Attribute) else ""
+        if name not in _SEMANTIC_RETURN_MARKERS:
+            continue
+        fields: dict[str, str] = {}
+        for keyword in node.keywords:
+            if keyword.arg is None or not isinstance(keyword.value, ast.Constant) or not isinstance(keyword.value.value, str):
+                return name, {"__invalid__": "metadata values must be string literals"}
+            fields[keyword.arg] = keyword.value.value
+        return name, fields
+    return None
+
+
+def _semantic_return_error(annotation: str, tests: Sequence[SourceFile]) -> str | None:
+    marker = _annotation_marker(annotation)
+    if marker is None:
+        return "semantic return marker is absent"
+    name, fields = marker
+    if "__invalid__" in fields:
+        return fields["__invalid__"]
+    required = set(_SEMANTIC_RETURN_MARKERS[name])
+    if set(fields) != required or any(not value for value in fields.values()):
+        return f"{name} requires {','.join(sorted(required))}"
+    witness = fields["witness"]
+    if not witness.startswith("test:"):
+        return "witness must start with test:"
+    test_text = "\n".join(t.text for t in tests)
+    if witness.removeprefix("test:") not in test_text:
+        return "witness is absent from test sources"
+    return None
 
 
 def _literals(s: str) -> tuple[str, ...]:
@@ -144,17 +280,30 @@ def _in_type_checking_block(text: str, index: int, indent: str) -> bool:
     return False
 
 
+def _imports_configured_shell(mod: str, shell_paths: Sequence[str]) -> bool:
+    for path in shell_paths:
+        shell_mod = _module_of(path)
+        if path.endswith(".py"):
+            if mod == shell_mod:
+                return True
+        elif mod == shell_mod or mod.startswith(shell_mod + "."):
+            return True
+    return False
+
+
 def _import_direction(inp: ScanInput) -> list[Violation]:
     out: list[Violation] = []
-    shell_mods = [_module_of(p) for p in inp.config.shell_paths]
     for f in inp.sources:
-        if not _under(f.path, inp.config.core_paths):
+        if not _under_core(f.path, inp):
             continue
         for m in _RE_IMPORT.finditer(f.text):
+            line_text = f.text[m.start() : f.text.find("\n", m.start())]
+            if "kit:boundary" in line_text:
+                continue
             if _in_type_checking_block(f.text, m.start(), m.group("indent")):
                 continue
             mod = _resolve(f.path, m.group("mod") or m.group("mod2"))
-            if any(mod == s or mod.startswith(s + ".") for s in shell_mods) or re.search(r"(^|\.)(shell|adapters|features)(\.|$)", mod):
+            if _imports_configured_shell(mod, inp.config.shell_paths) or re.search(r"(^|\.)(shell|adapters|features)(\.|$)", mod):
                 out.append(Violation("import-direction", f.path, _line_of(f.text, m.start()), f"core imports {mod}", "fail"))
     return out
 
@@ -162,13 +311,30 @@ def _import_direction(inp: ScanInput) -> list[Violation]:
 def _no_raise_in_core(inp: ScanInput) -> list[Violation]:
     out: list[Violation] = []
     for f in inp.sources:
-        if not _under(f.path, inp.config.core_paths):
+        if not _under_core(f.path, inp):
             continue
         lines = f.text.split("\n")
-        for m in _RE_RAISE.finditer(f.text):
-            line = _line_of(f.text, m.start())
-            window = "\n".join(lines[max(0, line - 2) : line])
-            if "kit:boundary" in window:
+        try:
+            tree = ast.parse(f.text)
+        except SyntaxError:
+            continue
+        for node in ast.walk(tree):
+            if not isinstance(node, ast.Raise):
+                continue
+            line = node.lineno
+            window_lines = lines[max(0, line - 3) : line]
+            boundary = next(
+                (fields for candidate in reversed(window_lines) if (fields := _boundary_fields(candidate)) is not None),
+                None,
+            )
+            if boundary == {}:
+                # v0 compatibility; new declarations must use structured metadata.
+                continue
+            if boundary is not None:
+                error = _structured_boundary_error(boundary, inp)
+                if error is None:
+                    continue
+                out.append(Violation("no-throw-in-core", f.path, line, f"invalid kit:boundary: {error}", "fail"))
                 continue
             out.append(Violation("no-throw-in-core", f.path, line, "raise in core path", "fail"))
     return out
@@ -237,14 +403,28 @@ def _fakes_run_laws(inp: ScanInput) -> list[Violation]:
 def _derived_marked(inp: ScanInput) -> list[Violation]:
     out: list[Violation] = []
     for f in inp.sources:
-        for m in _RE_DERIVED.finditer(f.text):
-            if m.group(1).startswith("_"):
+        try:
+            tree = ast.parse(f.text)
+        except SyntaxError:
+            continue
+        for node in tree.body:
+            if not isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
                 continue
-            ret = m.group(3) or ""
-            body = f.text[m.end() : m.end() + 4000]
-            if "NonAuthoritative" in ret or re.search(r"\bderived\(", body):
+            if node.name.startswith("_") or not node.name.startswith(("build", "plan", "preflight", "simulate")):
                 continue
-            out.append(Violation("derived-marked", f.path, _line_of(f.text, m.start()), f"{m.group(1)} returns an unmarked derived value", "fail"))
+            ret = ast.unparse(node.returns) if node.returns is not None else ""
+            body = ast.get_source_segment(f.text, node) or ""
+            if "NonAuthoritativeDict" in ret and "fact_source=" in body:
+                continue
+            if "NonAuthoritative" in ret and re.search(r"\bderived\(", body) and "fact_source=" in body:
+                continue
+            if any(marker in ret for marker in _SEMANTIC_RETURN_MARKERS) or "kit:" in ret:
+                error = _semantic_return_error(ret, inp.tests)
+                if error is None:
+                    continue
+                out.append(Violation("derived-marked", f.path, node.lineno, f"{node.name} has invalid semantic return metadata: {error}", "fail"))
+                continue
+            out.append(Violation("derived-marked", f.path, node.lineno, f"{node.name} returns an unmarked derived value", "fail"))
     return out
 
 

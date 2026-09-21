@@ -21,9 +21,40 @@ from .arch import (
     scan_project,
     violation_key,
 )
+from .contributions import (
+    ComposedContributions,
+    Contribution,
+    ContributionCatalog,
+    ContributionCodec,
+    ContributionObject,
+    ContributionRegistries,
+    ContributionSketch,
+    ContributionSpec,
+    compose_contributions,
+    contribution_failures,
+    define_contribution,
+)
 from .core import *  # noqa: F403
 from .core import __all__ as _core_all
 from .example import Counter, InMemoryCounter, KitExample, Nested, kit_example_codec
+from .law_witness import (
+    LawWitness,
+    LawWitnessIssueCode,
+    LawWitnessRegistration,
+    define_law_witness,
+    law_witness_failures,
+    law_witness_reference,
+    register_law_witnesses,
+)
+from .native_contribution import (
+    BindingAccepted,
+    BindingRejected,
+    NativeBindingIssue,
+    NativeContribution,
+    NativeContributionSpec,
+    ProjectedContributionSpec,
+    define_native_contribution,
+)
 from .sketch import SKETCHES_VERSION, SketchIssue, change_kinds, claim_classes, shapes, validate_sketches
 
 try:  # laws need hypothesis; core does not
@@ -33,6 +64,31 @@ except ModuleNotFoundError:  # pragma: no cover
 
 __all__ = [
     *_core_all,
+    "define_contribution",
+    "contribution_failures",
+    "compose_contributions",
+    "ContributionSpec",
+    "ContributionSketch",
+    "ContributionRegistries",
+    "ContributionObject",
+    "ContributionCatalog",
+    "ContributionCodec",
+    "Contribution",
+    "ComposedContributions",
+    "BindingAccepted",
+    "BindingRejected",
+    "NativeBindingIssue",
+    "NativeContribution",
+    "NativeContributionSpec",
+    "ProjectedContributionSpec",
+    "define_native_contribution",
+    "LawWitness",
+    "LawWitnessIssueCode",
+    "LawWitnessRegistration",
+    "define_law_witness",
+    "law_witness_failures",
+    "law_witness_reference",
+    "register_law_witnesses",
     "CONFIG_VERSION",
     "Counter",
     "Declarations",

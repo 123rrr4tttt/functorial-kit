@@ -8,6 +8,10 @@
     ".": {
       "types": "./dist/src/index.d.ts",
       "default": "./dist/src/index.js"
+    },
+    "./contributions": {
+      "types": "./dist/src/contributions.d.ts",
+      "default": "./dist/src/contributions.js"
     }
   },
   "bin": {

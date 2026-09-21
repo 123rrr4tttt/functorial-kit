@@ -2,12 +2,16 @@ import json
 import sys
 from pathlib import Path
 
+from .contributions_cli import main as contributions_main
 from .init import write_scaffold
 
 
 def main(argv: list[str]) -> int:
+    if argv and argv[0] == "contributions":
+        return contributions_main(argv[1:])
     if len(argv) < 2 or argv[0] != "init":
         sys.stderr.write("usage: python -m functorial_kit init <dir> [--package <name>] [--kit <dependency-spec>]\n")
+        sys.stderr.write("       python -m functorial_kit contributions check|sync|inspect --catalog <module-file> --root <project-root> [--id <contribution-or-object-id>]\n")
         return 2
     directory = Path(argv[1]).resolve()
     package = argv[argv.index("--package") + 1] if "--package" in argv else "project"

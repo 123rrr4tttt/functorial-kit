@@ -1,5 +1,16 @@
 from .anchor import Anchor, Drift, anchor_of, drift_of
-from .authority import DerivedKind, NonAuthoritative, derived, derived_kinds, is_non_authoritative
+from .authority import (
+    AuthoritativeWriteReturn,
+    CanonicalReadReturn,
+    DerivedKind,
+    NonAuthoritative,
+    NonAuthoritativeDict,
+    NonAuthoritativeReturn,
+    PreparedCommandReturn,
+    derived,
+    derived_kinds,
+    is_non_authoritative,
+)
 from .canonical import canonicalize, code_unit_key, codec_failures, digest_of, sha256_hex
 from .codec import Codec, define_codec
 from .failure import Failure, FailureError, FailureFamily, define_failure_family, is_failure
@@ -10,7 +21,9 @@ from .vocab import Vocabulary, define_vocabulary
 __all__ = [
     "REGISTRY_VERSIONS",
     "Anchor",
+    "AuthoritativeWriteReturn",
     "Codec",
+    "CanonicalReadReturn",
     "Completeness",
     "DerivedKind",
     "Drift",
@@ -18,6 +31,9 @@ __all__ = [
     "FailureError",
     "FailureFamily",
     "NonAuthoritative",
+    "NonAuthoritativeDict",
+    "NonAuthoritativeReturn",
+    "PreparedCommandReturn",
     "Registry",
     "RegistryKind",
     "Vocabulary",

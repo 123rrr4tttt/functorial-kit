@@ -19,7 +19,8 @@ _IGNORED = {"__pycache__", ".venv", "node_modules", ".git", "dist", "build"}
 def _walk(root: Path, base: Path, out: list[SourceFile]) -> None:
     if not base.exists():
         return
-    for p in sorted(base.rglob("*.py")):
+    paths = [base] if base.is_file() else sorted(base.rglob("*.py"))
+    for p in paths:
         if any(part in _IGNORED for part in p.parts):
             continue
         out.append(SourceFile(p.relative_to(root).as_posix(), p.read_text(encoding="utf-8")))

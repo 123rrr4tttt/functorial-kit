@@ -4,6 +4,7 @@ import os
 import subprocess
 import sys
 import tempfile
+from collections.abc import Iterator
 from pathlib import Path
 
 import pytest
@@ -20,7 +21,7 @@ def run_tests(directory: Path) -> tuple[int, str]:
 
 
 @pytest.fixture(scope="module")
-def project() -> Path:  # type: ignore[misc]
+def project() -> Iterator[Path]:
     with tempfile.TemporaryDirectory(prefix="functorial-kit-init-") as d:
         write_scaffold(d, "project", f"functorial-kit @ file://{KIT}")
         yield Path(d)

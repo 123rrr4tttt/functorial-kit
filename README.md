@@ -50,6 +50,85 @@ seven architecture gates by hand.
 4. One canonical form (JCS safe-integer subset) and one digest across the three languages,
    witnessed by `fixtures/vectors/`.
 
+## Contributions: define locally, register once (TypeScript and Python)
+
+An Agent can build a whole initial domain or extend one with native types, Fields, interfaces,
+relations, and implementations together. Export
+one contribution and add it once to an explicit project catalog. The same catalog drives
+native assembly and registry projection; project semantics and runtime ownership stay in the
+project. Rust retains its existing primitives and gates; contribution tooling is currently
+TypeScript/Python only.
+
+For native assembly use `defineNativeContribution` / `define_native_contribution`:
+
+- `definition` is the actual project-native definition, including references to native types,
+  codecs, relationships and allowed operations that require mechanical integration.
+- `project(definition)` returns a factory-free `ProjectedContributionSpec`. It runs once at
+  definition time and may return a structured contribution Failure for invalid native
+  semantics. Declarations and projectors must remain inert trusted local code.
+- `assemble(definition, context)` constructs the existing native binding only on explicit use.
+- `validateBinding(definition, candidate)` (`validate_binding` in Python) accepts the binding
+  or reports correspondence issues. Check actual operation, codec, relation and writer
+  capabilities here; the kit cannot infer domain authority from an owner string.
+
+The result retains `.definition`, `.projection`, and `.assemble(context)`. Register the native
+entry once in a project list; derive the existing `contributionCatalog.contributions` (Python
+`contribution_catalog`) by mapping that list to `.projection`. Native consumers read the same
+definitions and explicitly assemble them. Full reference/dependency validation remains in
+`composeContributions` / `compose_contributions`; a definition may depend on later object
+references supplied by another catalog entry. Runtime schemas are needed only for runtime
+parsing or serialization, not for every static helper type.
+
+The older `defineContribution` / `define_contribution` with optional factory remains supported.
+See `typescript/tests/native-contribution.test.ts` and `python/tests/test_native_contribution.py`
+for a complete new domain, one authoritative change, and invalid-binding examples.
+
+Reference actual kit codecs, vocabularies, failure families, ports and authored sketches from
+the contribution instead of copying their declarations. Dependencies name earlier contributions; object references may point
+forward within the composition. Factories are never called by definition, composition, check,
+or sync. Catalog imports are trusted local code and must contain inert declarations.
+
+```bash
+functorial-kit contributions check --catalog ./catalog.js --root .
+functorial-kit contributions sync --catalog ./catalog.js --root .
+functorial-kit contributions inspect --catalog ./catalog.js --root . --id reading
+python -m functorial_kit contributions check --catalog ./catalog.py --root .
+python -m functorial_kit contributions sync --catalog ./catalog.py --root .
+python -m functorial_kit contributions inspect --catalog ./catalog.py --root . --id reading
+```
+
+Check reports drift without writing. Sync preserves unmanaged entries, adopts identical
+existing entries, and updates only its managed projection after checking ownership and
+concurrent changes. `.functorial/contributions.json` tracks generated ownership, not execution
+or authority. Semantic definitions and tests remain authored. Do not edit generated entries
+independently. Synchronization complements the seven existing gates; it does not replace
+behavior tests, permission checks, exact execution bindings, or frozen candidate evidence.
+
+Inspect answers where a contribution is declared and referenced, including its objects,
+declared dependencies/dependents, native factory symbol, registry definitions and explicit
+test witnesses. `--id` selects a contribution or any object it owns. Source/test matches are
+bounded lexical navigation candidates with file and line locations, not a complete dependency
+graph or an automatic test-selection guarantee. It uses the existing project config, reads
+no source outside that root, writes no index and never assembles factories. Missing search
+paths and truncated candidate lists are explicit. Prefer a project's existing dev command
+when it binds the catalog and development dependency for you; environment setup remains an
+explicit action, while ordinary inspect/check commands should not install packages.
+
+## Executable law witnesses
+
+`defineLawWitness({id, run})` and Python `define_law_witness(id, run)` retain a real callable.
+`lawWitnessReference` / `law_witness_reference` derives the sketch's `test:` reference.
+`registerLawWitnesses` / `register_law_witnesses` checks the whole list for missing callables
+and duplicate identities before passing callbacks to the existing test runner. Registration
+never invokes a callback. Node/Vitest can use their normal `test` function as registrar;
+Python can collect the same witnesses into pytest cases. The Python adapter has an explicit
+synchronous contract and rejects async functions; existing async suites keep their own runner.
+TypeScript witnesses may return a Promise. No runner or evidence database is added.
+
+Only actual execution supports a testable claim. Callable presence alone does not establish
+that its assertions are meaningful, and legacy lexical witness scans still do not verify a
+proof term or test result. These APIs do not promote testable claims to strict proofs.
+
 ## Acceptance (spec §8), all three languages
 
 - `init` → green with no code beyond the scaffolded example port and its law suite.
@@ -72,6 +151,6 @@ seven architecture gates by hand.
 
 ## Non-goals
 
-No framework, runtime, DI container, result monad, HKT emulation, or bundled effect library.
+No business runtime, DI container, result monad, HKT emulation, or bundled effect library.
 The kit does not make the judgment half—naming domain objects, deciding sameness, choosing
 the weakest representation, classifying change—any less the developer's.
