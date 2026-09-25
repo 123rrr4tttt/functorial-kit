@@ -15,7 +15,52 @@ language. `CONVENTIONS.md` is the cross-language contract; `fixtures/vectors/` w
 | law suites | `describeCodecLaws`, `describePortLaws`, `describeFoldLaws`, `describeAnchorLaws`, `describeVectorLaws` | `codec_laws`, `port_laws`, `fold_laws`, `anchor_laws`, `vector_laws` (return test classes) | `codec_laws!`, `port_laws!`, `fold_laws!`, `anchor_laws!`, `vector_laws!` |
 | gates | `describeArchitectureGates(root)` | `architecture_gate_tests(root)` | `architecture_gates!(root)` |
 | scaffold | `functorial-kit init <dir> [--kit <spec>]` | `python -m functorial_kit init <dir> [--package p] [--kit spec]` | `functorial-kit init <dir> [--name n] [--kit 'path = "…"']` |
-| tests | `pnpm test` (40) | `pytest` (40) | `cargo test --features laws` (32 + acceptance) |
+| tests | `pnpm test` | `pytest` | `cargo test --features laws` |
+
+## Full repository suite
+
+Run the complete cross-language suite from the repository root with:
+
+```bash
+node scripts/test-suite-planner.mjs
+```
+
+`test-suite.json` is the single authored execution plan. It assigns every discovered test
+file to exactly one task, records explicit dependencies, and names shared test-resource ports
+with `read` or `write` access. Read/read tasks may overlap; a writer is isolated from readers
+and other writers of the same port. The planner also applies a bounded job limit, continues
+independent work after a failure, and reports dependent tasks as blocked rather than passed.
+It delegates assertions and intra-runner behavior to `node:test`, pytest, and Cargo and never
+replaces their exit status.
+
+Each task also names the source/configuration/runtime `facets` on which its result depends.
+After a real pass, the planner stores a small derived ledger at
+`.functorial/test-evidence.v1.json`. A later run reports that task as `kept` only when its task
+contract, covered tests, declared facets, and environment probes have the same anchor. A
+changed or unknown face runs normally; `reuse: never` always runs. `kept` is deliberately
+distinct from a pass executed in the current run, and a failed prerequisite still blocks it.
+The ledger is ignored by Git, safe to delete, and grants no approval, release authority, or
+business receipt. It is the planner's local cost shortcut, not a general cache service.
+
+Facets support two evidence logics inside that same traversal. Plain `paths` and `probes`
+provide exact identity evidence. An optional `reflect` command instead emits one canonical JSON
+observation; representation-only changes may retain the same observation. Every reflected
+facet declares one or more fast `checks` whose output is ignored and whose successful exit qualifies
+the reflection. The external judgment is `transportable`, `affected`, or `unknown`; it never
+produces a test pass. Only the original task command produces current `passed` or `failed`, and
+both `affected` and `unknown` execute it. Reflection and checks are evaluated once per shared
+facet, not once per consuming task.
+
+The same read-only reflection step also derives the suite's execution topology from the
+manifest: ordered dependency edges, shared-port conflict edges, and the ready execution
+frontier. Planning and execution consume that reflected structure instead of independently
+re-reading dependency or port declarations. This remains one planner; the reflection has no
+write authority, while `--jobs` is only a host-capacity bound applied by the executor.
+
+Use `node scripts/test-suite-planner.mjs --plan` to inspect external judgments and deterministic
+execution waves, `--fresh` to require current execution of every task, and `--jobs N` (or
+`FUNCTORIAL_TEST_JOBS=N`) to bound host concurrency. Adding or removing a test file without
+updating its task assignment makes manifest validation fail before execution.
 
 ## Use from another project
 
@@ -59,7 +104,21 @@ native assembly and registry projection; project semantics and runtime ownership
 project. Rust retains its existing primitives and gates; contribution tooling is currently
 TypeScript/Python only.
 
-For native assembly use `defineNativeContribution` / `define_native_contribution`:
+For a supported project shape use `compileNativeContribution(source, rule)` /
+`compile_native_contribution(source, rule)`. The source carries native semantic choices
+and the special kernel; a reusable `NativeContributionRule` supplies `lower`, `project`,
+`assemble` and `validateBinding` (`validate_binding` in Python). The compiler lowers once,
+propagates failures and connects the resulting native definition to the existing contribution
+machinery. Assembly and business execution remain explicit. Authors do not resupply these
+slots or hand-build determined contracts and wrappers for each capability.
+
+Framework mechanisms are tested with independent small domains in
+`typescript/tests/contribution-compiler.test.ts` and `python/tests/test_contribution_compiler.py`.
+Projects separately verify that their rules preserve actual behavior, failure, order and
+authority through their original consumers. Project-specific lowering rules stay outside
+the kit; the compiler does not infer a domain ontology or grant execution permission.
+
+The compatible lower-level native API is `defineNativeContribution` / `define_native_contribution`:
 
 - `definition` is the actual project-native definition, including references to native types,
   codecs, relationships and allowed operations that require mechanical integration.
@@ -124,6 +183,54 @@ never invokes a callback. Node/Vitest can use their normal `test` function as re
 Python can collect the same witnesses into pytest cases. The Python adapter has an explicit
 synchronous contract and rejects async functions; existing async suites keep their own runner.
 TypeScript witnesses may return a Promise. No runner or evidence database is added.
+
+Native rules may also supply `verification(definition, native)`. It returns a
+`ContributionVerification`: `ruleId`, shared `inputs`, `checks` containing actual
+`LawWitness` objects, and optional `complete` dependency coverage (default false).
+The typed native handle retains its real assembly context and binding; witness callbacks
+can exercise it at test time without recovering types from string catalog lookup.
+This callback only constructs obligations. It must not assemble or perform domain effects.
+The Python names are `rule_id`, `VerificationCheck`, and `VerificationPrerequisite`.
+
+Collect from the **same effective native catalog** used for assembly:
+
+```ts
+const plan = planContributionVerification(nativeCatalog);
+if (isFailure(plan)) throw new Error(plan.message);
+const registration = registerVerificationPlan(plan, (name, run) => test(name, run));
+if (isFailure(registration)) throw new Error(registration.message);
+// The existing runner executes callbacks. registration.report() reports observations only.
+```
+
+Python uses `plan_contribution_verification` over
+`VerificationSource(native.projection, native.verification)` values, and
+`register_verification_plan(plan, registrar)` to collect callbacks into pytest cases.
+Both adapters validate before registering; neither starts its own test loop. Shared
+prerequisites reference one actual `VerificationPrerequisite` object. Each registration
+evaluates it at most once when the runner first requests it; a failed prerequisite blocks
+dependent checks while independent checks can still run. Reports distinguish `not_run`,
+`passed`, `failed`, and `blocked`; registration or an unexecuted check is never a pass.
+Prerequisites run in their declared order and stop at the first failure; later prerequisite
+bodies are not executed for that check. Reusing an ID through distinct prerequisite wrappers
+is rejected during planning, even if both wrappers point to the same witness.
+Python sharing is local to one registration/process, not an xdist coordination mechanism.
+That registration API does not schedule tests or infer resource order. Repository-suite
+scheduling is the separate integration boundary described above.
+
+The plan includes a structural catalog check and collects rule-generated obligations.
+An optional changes argument names contributions, rules or declared inputs. Selection
+widens to the full supplied catalog if coverage is incomplete, a change is unknown, or
+no change set is supplied. Complete coverage is an explicit, justified rule-owner claim,
+not something proved by import scanning, string matches or `dependsOn` alone. Derived
+reference/dependency edges extend affected scope; they never establish commutativity.
+Input identities can name existing source/config/resource/environment inputs; the planner
+does not discover file changes, hash inputs, cache results, or replace project-wide gates.
+Existing suites outside the supplied catalog remain the integration owner's responsibility.
+
+Runnable independent examples are `typescript/tests/native-verification-compiler.test.ts`
+and `python/tests/test_contribution_verification.py`. Keep semantic oracles independent
+of the projection under test. Build legal fixtures through their existing native constructors;
+intentional invalid-input tests must preserve the invariant they are intended to violate.
 
 Only actual execution supports a testable claim. Callable presence alone does not establish
 that its assertions are meaningful, and legacy lexical witness scans still do not verify a

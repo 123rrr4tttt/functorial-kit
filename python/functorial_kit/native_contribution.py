@@ -3,8 +3,11 @@
 from __future__ import annotations
 
 from collections.abc import Callable, Mapping
-from dataclasses import dataclass
-from typing import ClassVar, Generic, TypeVar
+from dataclasses import dataclass, replace
+from typing import TYPE_CHECKING, ClassVar, Generic, TypeVar
+
+if TYPE_CHECKING:
+    from .contribution_verification import ContributionVerification
 
 from .contributions import (
     Contribution,
@@ -64,6 +67,7 @@ class NativeContributionSpec(Generic[Definition, Context, Binding]):
     project: Callable[[Definition], ProjectedContributionSpec | Failure]
     assemble: Callable[[Definition, Context], Binding | Failure]
     validate_binding: Callable[[Definition, object], BindingAccepted[Binding] | BindingRejected]
+    verification: Callable[[Definition, NativeContribution[Definition, Context, Binding]], ContributionVerification | Failure] | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -74,6 +78,7 @@ class NativeContribution(Generic[Definition, Context, Binding]):
     projection: Contribution[object, object]
     _assembler: Callable[[Definition, Context], Binding | Failure]
     _validator: Callable[[Definition, object], BindingAccepted[Binding] | BindingRejected]
+    verification: ContributionVerification | None = None
 
     def assemble(self, context: Context) -> Binding | Failure:
         """Explicitly assemble, then validate, the project's native binding."""
@@ -155,6 +160,8 @@ def define_native_contribution(
         return _definition_failure("$.assemble", "assemble must be callable")
     if not callable(spec.validate_binding):
         return _definition_failure("$.validate_binding", "validate_binding must be callable")
+    if spec.verification is not None and not callable(spec.verification):
+        return _definition_failure("$.verification", "verification must be callable")
 
     # Like the TypeScript boundary, projection defects are programming errors and propagate.
     projected_spec = spec.project(spec.definition)
@@ -181,9 +188,15 @@ def define_native_contribution(
             "project must return a ProjectedContributionSpec",
         )
 
-    return NativeContribution(
+    native = NativeContribution(
         definition=spec.definition,
         projection=_normalize_projection(projected_spec),
         _assembler=spec.assemble,
         _validator=spec.validate_binding,
     )
+    if spec.verification is None:
+        return native
+    verification = spec.verification(spec.definition, native)
+    if isinstance(verification, Failure):
+        return verification
+    return replace(native, verification=verification)

@@ -17,3 +17,6 @@ rust/target/
 
 # Editor
 .DS_Store
+
+# Derived local test evidence (safe to delete; never release authority)
+.functorial/test-evidence.v1.json

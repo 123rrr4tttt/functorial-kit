@@ -8,6 +8,7 @@ import {
   type ContributionSpec,
 } from './contribution.ts';
 import { isFailure } from './core/failure.ts';
+import type { ContributionVerification } from './contribution-verification.ts';
 
 export type ProjectedContributionSpec<Codecs extends ContributionCodecs = ContributionCodecs> =
   Omit<ContributionSpec<never, never, Codecs>, 'factory'> & { readonly factory?: never };
@@ -31,18 +32,29 @@ export interface NativeContributionSpec<Definition, Context, Binding, Codecs ext
   readonly assemble: (definition: Definition, context: Context) => Binding | ContributionFailure;
   /** Check identities, types and capabilities at the project's native boundary. */
   readonly validateBinding: (definition: Definition, candidate: unknown) => BindingValidation<Binding>;
+  /** Inert rule-derived obligations; callbacks run only through the test runner. */
+  readonly verification?: (
+    definition: Definition,
+    contribution: NativeContribution<Definition, Context, Binding, Codecs>,
+  ) => ContributionVerification | ContributionFailure;
 }
 
 export interface NativeContribution<Definition, Context, Binding, Codecs extends ContributionCodecs = ContributionCodecs> {
   readonly kind: 'kit.native-contribution.v1';
   readonly definition: Definition;
   readonly projection: ContributionProjection<Codecs>;
+  readonly verification?: ContributionVerification;
   assemble(context: Context): Binding | ContributionFailure;
 }
 
 export function defineNativeContribution<Definition, Context, Binding, Codecs extends ContributionCodecs = ContributionCodecs>(
   spec: NativeContributionSpec<Definition, Context, Binding, Codecs>,
 ): NativeContribution<Definition, Context, Binding, Codecs> | ContributionFailure {
+  if (spec.verification !== undefined && typeof spec.verification !== 'function') {
+    return contributionFailures.fail('CONTRIBUTION_INVALID', 'native verification must be callable', {
+      issues: [{ code: 'invalid_spec', path: '$.verification', message: 'must be a callable function' }],
+    });
+  }
   const projected = spec.project(spec.definition);
   if (isFailure(projected)) return projected;
   // Even an undefined factory is rejected: the projection has no execution slot.
@@ -52,7 +64,7 @@ export function defineNativeContribution<Definition, Context, Binding, Codecs ex
     });
   }
   const { factory: _factory, ...projection } = defineContribution(projected);
-  return {
+  const native: NativeContribution<Definition, Context, Binding, Codecs> = {
     kind: 'kit.native-contribution.v1',
     definition: spec.definition,
     projection,
@@ -66,4 +78,8 @@ export function defineNativeContribution<Definition, Context, Binding, Codecs ex
       });
     },
   };
+  if (spec.verification === undefined) return native;
+  const verification = spec.verification(spec.definition, native);
+  if (isFailure(verification)) return verification;
+  return { ...native, verification };
 }

@@ -37,6 +37,19 @@ from .contributions import (
 from .core import *  # noqa: F403
 from .core import __all__ as _core_all
 from .example import Counter, InMemoryCounter, KitExample, Nested, kit_example_codec
+from .contribution_compiler import NativeContributionRule, compile_native_contribution
+from .contribution_verification import (
+    ContributionVerification,
+    VerificationBlockedError,
+    VerificationChanges,
+    VerificationCheck,
+    VerificationPlan,
+    VerificationPrerequisite,
+    VerificationRegistration,
+    VerificationSource,
+    plan_contribution_verification,
+    register_verification_plan,
+)
 from .law_witness import (
     LawWitness,
     LawWitnessIssueCode,
@@ -82,6 +95,18 @@ __all__ = [
     "NativeContributionSpec",
     "ProjectedContributionSpec",
     "define_native_contribution",
+    "NativeContributionRule",
+    "compile_native_contribution",
+    "ContributionVerification",
+    "VerificationBlockedError",
+    "VerificationChanges",
+    "VerificationCheck",
+    "VerificationPlan",
+    "VerificationPrerequisite",
+    "VerificationRegistration",
+    "VerificationSource",
+    "plan_contribution_verification",
+    "register_verification_plan",
     "LawWitness",
     "LawWitnessIssueCode",
     "LawWitnessRegistration",

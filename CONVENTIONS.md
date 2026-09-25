@@ -46,7 +46,94 @@ references are resolved against all contributed objects and may refer forward. E
 composition is valid. Explicit assembly invokes only present factories, in order, returning
 their native bindings without interpreting domain behavior.
 
-Native definitions use `defineNativeContribution` / `define_native_contribution` with a
+Reusable project compilation uses `NativeContributionRule` with `lower`, `project`,
+`assemble`, and `validateBinding` (`validate_binding` in Python).
+`compileNativeContribution(source, rule)` / `compile_native_contribution(source, rule)`
+checks the callable rule slots, invokes `lower` once, propagates a returned Failure unchanged,
+and constructs an ordinary native contribution from the lowered definition. That same
+definition is used for projection, explicit assembly and binding validation. Source and
+target are native language types; there is no universal IR or business ontology in the kit.
+Lowering and projection must be pure; compilation never calls assembly, kernels or law
+witnesses. Arbitrary callbacks are trusted code, not a purity sandbox. Programming defects
+propagate rather than being relabeled as domain rejections.
+
+An optional `verification(definition, native)` rule slot receives the same definition and
+typed native handle and constructs verification metadata without running checks. A returned
+Failure propagates unchanged. `planContributionVerification` /
+`plan_contribution_verification` collect obligations from the actual native catalog and
+validate structure and witness identities before registration. Missing dependency coverage
+or unknown changes require full-catalog selection; a reduced plan covers only the declared
+verification boundary, never all project tests implicitly. Registration adapters hand inert
+callbacks to existing runners and maintain only per-registration execution observations.
+Shared prerequisite failures are reported as roots, dependent checks as blocked, and
+unexecuted checks as not_run. None of those states permits a passing aggregate. The
+contribution-verification API itself introduces no persistent result reuse, test scheduling,
+resource-order inference or permission changes. Repository-suite scheduling is a distinct
+integration concern governed below.
+Prerequisites preserve declared order and stop on the first failure. Shared identity requires
+the same prerequisite object; a duplicate ID in different wrappers is a planning conflict.
+
+Project rules own semantic interpretation and deterministic target construction. Capability
+authors reuse a rule with their semantic source and kernel; they do not resupply the four
+slots per instance. Framework tests use independent small domains; project migration tests
+separately establish preserved behavior, order, failures and authority. A compiled projection
+is neither execution permission nor proof that the rule preserves a domain equation.
+
+## Full-suite execution plan
+
+The repository-level `test-suite.json` is the authority for cross-runner test grouping. Each
+discovered test file is covered by exactly one task. A task declares its native command,
+working directory, prerequisites, and test-resource ports. These ports describe observable
+test-process resources such as generated output, a property-test database, or a build target;
+they are scheduling claims, not project business ports and not execution permissions.
+
+Port access has two modes. `read` claims commute with other reads at this observation boundary.
+`write` conflicts with every other claim on the same port. Different filenames, languages, or
+test IDs do not establish independence by themselves. Explicit task dependencies preserve
+build-before-test and any other required order. Host capacity is a separate bounded job limit.
+
+`scripts/test-suite-planner.mjs` validates manifest identity, dependency acyclicity, root
+containment, declared ports, and exact test-file coverage before running anything. It schedules
+ready tasks dynamically, continues independent tasks after failures, and marks only their
+dependents blocked. The native runners retain assertion discovery, their own safe internal
+parallelism, and their original exit status. It does not infer resource claims or dependency
+faces from source text.
+
+The suite is covered by local verification faces rather than collapsed into one Boolean. Each
+task declares the `facets` needed to interpret its result, while covered tests and the task
+contract are anchored automatically. A prior real pass may be transported as `kept` only when
+that complete anchor and its environment probes are unchanged. This is identity on the declared
+observation boundary: an extension outside the face can preserve the witness, while a change to
+the face, an unqualifiable probe, or an unknown dependency requires execution. Refinements and
+losses therefore invalidate every task whose declared face they touch.
+
+There are two judgment logics, but still one planner. Identity facets hash declared `paths` and
+environment `probes`. A reflected facet runs one trusted, read-only `reflect` command and hashes
+its canonical JSON observation instead of its concrete inputs; required fast `checks` qualify
+that observation by exit status without contributing their incidental output. Shared reflected
+facets are computed once. Equal qualified observations yield `transportable`; a changed
+observation yields `affected`; failed commands, malformed JSON, or failed checks yield
+`unknown`. The latter two states run the original local task. A reflection is allowed to hide a
+concrete difference only when its observation is sufficient for every consuming task; a merely
+selective abstraction must remain an ordinary path dependency or conservatively force
+execution.
+
+External reflection covers structure as well as evidence locality. From the authored task
+declarations it derives one read-only topology containing evidence judgments, dependency edges,
+and shared-resource conflict edges. Both deterministic wave planning and live execution query
+that topology; they do not separately infer readiness or port compatibility from task records.
+The executor still reads commands and working directories from the manifest and applies the
+host job bound, but it has no second scheduling semantics.
+
+The whole-suite fold preserves `passed`, `kept`, `failed`, and `blocked` as different states.
+`kept` never claims that the native runner executed in the current run, and it cannot cross a
+failed prerequisite. The only persistent artifact is the derived, Git-ignored, deletable local
+ledger `.functorial/test-evidence.v1.json`; it is not a qualification record, approval layer,
+release authority, business receipt, or reusable cache platform. `reuse: never` and `--fresh`
+provide explicit materialization boundaries. Any uncertainty falls back to running the original
+task.
+
+The compatible lower-level native API uses `defineNativeContribution` / `define_native_contribution` with a
 factory-free `ProjectedContributionSpec`, an explicit native assembler and binding validator.
 The native result retains its definition and projected declaration; project consumers use
 that same definition. An assembler may return the kit Failure directly; that Failure is

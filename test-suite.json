@@ -1,0 +1,228 @@
+{
+  "version": "functorial-test-suite.v2",
+  "ports": {
+    "workspace:source": { "description": "Repository sources are read-only during the suite." },
+    "typescript:dist": { "description": "TypeScript build output; one writer precedes concurrent readers." },
+    "python:hypothesis-db": { "description": "Hypothesis example database used only by the property-test group." },
+    "rust:target": { "description": "Cargo build and test output owned by the Rust runner." }
+  },
+  "facets": {
+    "suite.engine": {
+      "paths": ["scripts/test-suite-planner.mjs"]
+    },
+    "shared.vectors": {
+      "paths": ["scripts/project-vector-semantics.mjs"],
+      "reflect": {
+        "command": ["node", "scripts/project-vector-semantics.mjs", "fixtures/vectors"]
+      },
+      "checks": [
+        { "command": ["node", "scripts/project-vector-semantics.mjs", "--check", "fixtures/vectors"] }
+      ]
+    },
+    "typescript.runtime": {
+      "paths": ["typescript/package.json", "typescript/pnpm-lock.yaml", "typescript/tsconfig.json", "typescript/tsconfig.build.json"],
+      "probes": [
+        { "command": ["node", "--version"] },
+        { "command": ["pnpm", "--version"] }
+      ]
+    },
+    "typescript.common": {
+      "paths": [
+        "typescript/src/core",
+        "typescript/src/example.ts",
+        "typescript/src/index.ts",
+        "typescript/src/laws",
+        "typescript/src/law-witness.ts",
+        "typescript/src/sketch.ts"
+      ]
+    },
+    "typescript.arch": {
+      "paths": ["typescript/src/arch"]
+    },
+    "typescript.contributions": {
+      "paths": [
+        "typescript/src/contribution.ts",
+        "typescript/src/contributions.ts",
+        "typescript/src/contribution-compiler.ts",
+        "typescript/src/contribution-verification.ts",
+        "typescript/src/native-contribution.ts"
+      ]
+    },
+    "typescript.tooling": {
+      "paths": [
+        "typescript/src/contribution-cli.ts",
+        "typescript/src/contribution-inspect.ts",
+        "typescript/src/contribution-sync.ts"
+      ]
+    },
+    "typescript.init": {
+      "paths": ["typescript/src/init.ts", "typescript/bin"]
+    },
+    "python.runtime": {
+      "paths": ["python/pyproject.toml"],
+      "probes": [
+        { "command": ["python/.venv/bin/python", "--version"] },
+        { "command": ["python/.venv/bin/python", "-m", "pytest", "--version"] }
+      ]
+    },
+    "python.common": {
+      "paths": [
+        "python/functorial_kit/core",
+        "python/functorial_kit/__init__.py",
+        "python/functorial_kit/example.py",
+        "python/functorial_kit/laws.py",
+        "python/functorial_kit/law_witness.py",
+        "python/functorial_kit/sketch.py"
+      ]
+    },
+    "python.arch": {
+      "paths": ["python/functorial_kit/arch"]
+    },
+    "python.contributions": {
+      "paths": [
+        "python/functorial_kit/contributions.py",
+        "python/functorial_kit/contribution_compiler.py",
+        "python/functorial_kit/contribution_verification.py",
+        "python/functorial_kit/native_contribution.py"
+      ]
+    },
+    "python.tooling": {
+      "paths": [
+        "python/functorial_kit/__main__.py",
+        "python/functorial_kit/contribution_inspect.py",
+        "python/functorial_kit/contributions_cli.py"
+      ]
+    },
+    "python.init": {
+      "paths": ["python/functorial_kit/init.py"]
+    },
+    "rust.full": {
+      "paths": ["rust/Cargo.toml", "rust/src"],
+      "probes": [
+        { "command": ["cargo", "--version"] },
+        { "command": ["rustc", "--version"] }
+      ]
+    }
+  },
+  "coverage": [
+    { "directory": "scripts", "prefix": "", "suffix": ".test.mjs" },
+    { "directory": "typescript/tests", "prefix": "", "suffix": ".test.ts" },
+    { "directory": "python/tests", "prefix": "test_", "suffix": ".py" },
+    { "directory": "rust/tests", "prefix": "", "suffix": ".rs" }
+  ],
+  "tasks": [
+    {
+      "id": "suite.planner",
+      "cwd": ".",
+      "command": ["node", "--test", "scripts/test-suite-planner.test.mjs", "scripts/project-vector-semantics.test.mjs"],
+      "covers": ["scripts/test-suite-planner.test.mjs", "scripts/project-vector-semantics.test.mjs"],
+      "ports": [{ "name": "workspace:source", "access": "read" }],
+      "evidence": { "reuse": "anchored", "facets": ["suite.engine", "shared.vectors"] }
+    },
+    {
+      "id": "typescript.build",
+      "cwd": "typescript",
+      "command": ["pnpm", "run", "build"],
+      "covers": [],
+      "ports": [
+        { "name": "workspace:source", "access": "read" },
+        { "name": "typescript:dist", "access": "write" }
+      ],
+      "evidence": { "reuse": "never", "facets": [] }
+    },
+    {
+      "id": "typescript.kernel",
+      "cwd": "typescript",
+      "command": ["node", "--test", "tests/core.test.ts", "tests/arch.test.ts", "tests/law-witness.test.ts"],
+      "dependsOn": ["typescript.build"],
+      "covers": ["typescript/tests/core.test.ts", "typescript/tests/arch.test.ts", "typescript/tests/law-witness.test.ts"],
+      "ports": [
+        { "name": "workspace:source", "access": "read" },
+        { "name": "typescript:dist", "access": "read" }
+      ],
+      "evidence": { "reuse": "anchored", "facets": ["suite.engine", "shared.vectors", "typescript.runtime", "typescript.common", "typescript.arch"] }
+    },
+    {
+      "id": "typescript.contributions",
+      "cwd": "typescript",
+      "command": ["node", "--test", "tests/contribution-compiler.test.ts", "tests/contribution-verification.test.ts", "tests/contributions.test.ts", "tests/native-contribution.test.ts", "tests/native-verification-compiler.test.ts"],
+      "dependsOn": ["typescript.build"],
+      "covers": ["typescript/tests/contribution-compiler.test.ts", "typescript/tests/contribution-verification.test.ts", "typescript/tests/contributions.test.ts", "typescript/tests/native-contribution.test.ts", "typescript/tests/native-verification-compiler.test.ts"],
+      "ports": [
+        { "name": "workspace:source", "access": "read" },
+        { "name": "typescript:dist", "access": "read" }
+      ],
+      "evidence": { "reuse": "anchored", "facets": ["suite.engine", "typescript.runtime", "typescript.common", "typescript.arch", "typescript.contributions"] }
+    },
+    {
+      "id": "typescript.tooling",
+      "cwd": "typescript",
+      "command": ["node", "--test", "tests/contribution-inspect.test.ts"],
+      "dependsOn": ["typescript.build"],
+      "covers": ["typescript/tests/contribution-inspect.test.ts"],
+      "ports": [
+        { "name": "workspace:source", "access": "read" },
+        { "name": "typescript:dist", "access": "read" }
+      ],
+      "evidence": { "reuse": "anchored", "facets": ["suite.engine", "typescript.runtime", "typescript.common", "typescript.arch", "typescript.contributions", "typescript.tooling"] }
+    },
+    {
+      "id": "typescript.acceptance",
+      "cwd": "typescript",
+      "command": ["node", "--test", "tests/init.acceptance.test.ts"],
+      "dependsOn": ["typescript.build"],
+      "covers": ["typescript/tests/init.acceptance.test.ts"],
+      "ports": [
+        { "name": "workspace:source", "access": "read" },
+        { "name": "typescript:dist", "access": "read" }
+      ],
+      "evidence": { "reuse": "anchored", "facets": ["suite.engine", "shared.vectors", "typescript.runtime", "typescript.common", "typescript.arch", "typescript.contributions", "typescript.tooling", "typescript.init"] }
+    },
+    {
+      "id": "python.kernel",
+      "cwd": "python",
+      "command": [".venv/bin/python", "-m", "pytest", "-q", "-p", "no:cacheprovider", "tests/test_core.py", "tests/test_arch.py"],
+      "covers": ["python/tests/test_core.py", "python/tests/test_arch.py"],
+      "ports": [
+        { "name": "workspace:source", "access": "read" },
+        { "name": "python:hypothesis-db", "access": "write" }
+      ],
+      "evidence": { "reuse": "anchored", "facets": ["suite.engine", "shared.vectors", "python.runtime", "python.common", "python.arch"] }
+    },
+    {
+      "id": "python.contributions",
+      "cwd": "python",
+      "command": [".venv/bin/python", "-m", "pytest", "-q", "-p", "no:cacheprovider", "tests/test_contribution_compiler.py", "tests/test_contribution_verification.py", "tests/test_contributions.py", "tests/test_native_contribution.py"],
+      "covers": ["python/tests/test_contribution_compiler.py", "python/tests/test_contribution_verification.py", "python/tests/test_contributions.py", "python/tests/test_native_contribution.py"],
+      "ports": [{ "name": "workspace:source", "access": "read" }],
+      "evidence": { "reuse": "anchored", "facets": ["suite.engine", "python.runtime", "python.common", "python.arch", "python.contributions"] }
+    },
+    {
+      "id": "python.tooling",
+      "cwd": "python",
+      "command": [".venv/bin/python", "-m", "pytest", "-q", "-p", "no:cacheprovider", "tests/test_contribution_cli.py", "tests/test_contribution_inspect.py", "tests/test_law_witness.py"],
+      "covers": ["python/tests/test_contribution_cli.py", "python/tests/test_contribution_inspect.py", "python/tests/test_law_witness.py"],
+      "ports": [{ "name": "workspace:source", "access": "read" }],
+      "evidence": { "reuse": "anchored", "facets": ["suite.engine", "python.runtime", "python.common", "python.arch", "python.contributions", "python.tooling"] }
+    },
+    {
+      "id": "python.acceptance",
+      "cwd": "python",
+      "command": [".venv/bin/python", "-m", "pytest", "-q", "-p", "no:cacheprovider", "tests/test_init_acceptance.py"],
+      "covers": ["python/tests/test_init_acceptance.py"],
+      "ports": [{ "name": "workspace:source", "access": "read" }],
+      "evidence": { "reuse": "anchored", "facets": ["suite.engine", "shared.vectors", "python.runtime", "python.common", "python.arch", "python.contributions", "python.tooling", "python.init"] }
+    },
+    {
+      "id": "rust.full",
+      "cwd": "rust",
+      "command": ["cargo", "test", "--features", "laws"],
+      "covers": ["rust/tests/arch.rs", "rust/tests/core.rs", "rust/tests/init_acceptance.rs"],
+      "ports": [
+        { "name": "workspace:source", "access": "read" },
+        { "name": "rust:target", "access": "write" }
+      ],
+      "evidence": { "reuse": "anchored", "facets": ["suite.engine", "shared.vectors", "rust.full"] }
+    }
+  ]
+}

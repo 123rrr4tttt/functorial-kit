@@ -1,6 +1,8 @@
 export * from './core/index.ts';
 export * from './native-contribution.ts';
+export { compileNativeContribution, type NativeContributionRule } from './contribution-compiler.ts';
 export * from './law-witness.ts';
+export * from './contribution-verification.ts';
 export * from './laws/index.ts';
 export { parseConfig, CONFIG_VERSION, configFailures, type KitConfig, type ConfigFailure } from './arch/config.ts';
 export { scanArchitecture, collectDeclarations, ratchet, violationKey, gateNames, type GateName, type Violation, type ScanInput, type SourceFile, type Registries, type Declarations, type Ratchet } from './arch/scan.ts';
