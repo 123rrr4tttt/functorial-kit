@@ -1,6 +1,9 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
-import { parseRegistry, ratchet, scanArchitecture, violationKey, type GateName, type ScanInput, type SourceFile } from '../src/index.ts';
+import { mkdtempSync, writeFileSync, rmSync, mkdirSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { defineContribution, defineVocabulary, scanProject, parseRegistry, ratchet, scanArchitecture, violationKey, type GateName, type ScanInput, type SourceFile } from '../src/index.ts';
 
 function reg<K extends 'codecs' | 'vocabularies' | 'failures' | 'ports'>(kind: K, entries: unknown[]) {
   const r = parseRegistry(kind, JSON.stringify({ version: `kit-registry.${kind}.v1`, entries }));
@@ -68,20 +71,20 @@ describe('architecture gates (pure scan)', () => {
   it('[INVARIANT] unregistered codec discriminant fails registry-complete', () => {
     assert.deepEqual(gates(withSource([{ path: 'src/core/c.ts', text: `export const c = defineCodec({ name: 'rec', discriminant: 'rec.v1', keys: ['kind'], parse: (r) => r });\n` }])), ['registry-complete']);
   });
-  it('[INVARIANT] second enum with the same members fails one-representation', () => {
+  it('[INVARIANT] different domains may use the same enum members', () => {
     const input = withSource([{ path: 'src/core/dup.ts', text: `export const state = defineVocabulary('state', ['blocked', 'active'] as const);\n` }]);
     const input2: ScanInput = { ...input, registries: { ...input.registries, vocabularies: reg('vocabularies', [{ name: 'status', members: ['active', 'blocked'] }, { name: 'state', members: ['active', 'blocked'] }]) } };
-    assert.deepEqual(gates(input2), ['one-representation']);
+    assert.deepEqual(gates(input2), []);
   });
-  it('[INVARIANT] fake without a port law call fails fakes-run-laws', () => {
-    assert.deepEqual(gates(withSource([], [])), ['fakes-run-laws', 'sketch-valid']);
+  it('[INVARIANT] fake names do not establish test obligations', () => {
+    assert.deepEqual(gates(withSource([], [])), []);
   });
-  it('[INVARIANT] unmarked build* export fails derived-marked', () => {
-    assert.deepEqual(gates(withSource([{ path: 'src/core/p.ts', text: `export function buildPlan(x: number): number {\n  return x;\n}\n` }])), ['derived-marked']);
+  it('[INVARIANT] a pure builder does not need authority metadata', () => {
+    assert.deepEqual(gates(withSource([{ path: 'src/core/p.ts', text: `export function buildPlan(x: number): number {\n  return x;\n}\n` }])), []);
   });
-  it('[INVARIANT] sketch with missing test witness fails sketch-valid', () => {
+  it('[INVARIANT] sketch reference text does not establish test execution', () => {
     const input: ScanInput = { ...clean, sketchesText: JSON.stringify({ version: 'kit-sketches.v1', entries: [{ shape: 'codec', equations: [{ claim: 'c', class: 'testable', witness: 'test:nope' }] }] }) };
-    assert.deepEqual(gates(input), ['sketch-valid']);
+    assert.deepEqual(gates(input), []);
   });
   it('[INVARIANT] loss without declared_loss fails sketch-valid', () => {
     const input: ScanInput = { ...clean, sketchesText: JSON.stringify({ version: 'kit-sketches.v1', entries: [{ shape: 'codec', change: { kind: 'loss', declared_loss: [] } }] }) };
@@ -99,5 +102,38 @@ describe('architecture gates (pure scan)', () => {
     const r = ratchet(violations, [...violations.map(violationKey), 'no-throw-in-core|src/core/gone.ts|throw in core path']);
     assert.deepEqual(r.new_violations, []);
     assert.deepEqual(r.stale_baseline, ['no-throw-in-core|src/core/gone.ts|throw in core path']);
+  });
+});
+
+
+describe('native catalog architecture entry', () => {
+  it('uses the actual catalog without persisted registries or lexical reconstruction', () => {
+    const root = mkdtempSync(join(tmpdir(), 'kit-native-arch-'));
+    let assembled = false;
+    const catalog = { contributions: [defineContribution({
+      id: 'domain', objects: [{ id: 'status', kind: 'Type' }],
+      vocabularies: [defineVocabulary('domain.status', ['open', 'closed'] as const)],
+      factory: () => { assembled = true; return 42; },
+    })] };
+    try {
+      writeFileSync(join(root, 'functorial-kit.json'), JSON.stringify(config));
+      // Even a stale malformed export is irrelevant to native consumers.
+      mkdirSync(join(root, 'registries'));
+      writeFileSync(join(root, 'registries', 'vocabularies.json'), 'not JSON');
+      writeFileSync(join(root, 'sketches.json'), 'not JSON');
+      assert.deepEqual(scanProject(root, catalog).violations, []);
+      assert.equal(assembled, false);
+      assert.throws(() => scanProject(root)); // explicit JSON path still reads its input
+      const duplicate = scanProject(root, { contributions: [...catalog.contributions, ...catalog.contributions] });
+      assert.ok(duplicate.violations.some(v => v.file === '(catalog)' && v.severity === 'fail'));
+    } finally { rmSync(root, { recursive: true, force: true }); }
+  });
+  it('does not suppress real source boundaries or catalog reference failures', () => {
+    const catalog = { contributions: [defineContribution({ id: 'missing', objects: [{ id: 'x', kind: 'Type', references: ['absent'] }] })] };
+    const input = withSource([{ path: 'src/core/bad.ts', text: 'throw new Error();' }]);
+    assert.deepEqual(gates({ ...input, catalog }), ['no-throw-in-core', 'registry-complete']);
+  });
+  it('allows a claim without a redundant witness label', () => {
+    assert.deepEqual(gates({ ...clean, sketchesText: JSON.stringify({ version: 'kit-sketches.v1', entries: [{ shape: 'codec', equations: [{ claim: 'roundtrip', class: 'testable' }] }] }) }), []);
   });
 });

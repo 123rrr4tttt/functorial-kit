@@ -28,7 +28,7 @@ export interface SketchIssue {
   readonly message: string;
 }
 
-export function validateSketches(text: string, testIdExists: (id: string) => boolean): SketchIssue[] {
+export function validateSketches(text: string, testIdExists?: (id: string) => boolean): SketchIssue[] {
   let raw: unknown;
   try {
     raw = JSON.parse(text);
@@ -53,11 +53,11 @@ export function validateSketches(text: string, testIdExists: (id: string) => boo
           const cls = eq['class'];
           const witness = eq['witness'];
           if (!claimClasses.is(cls)) issues.push({ entry: i, message: `entry ${i} equation ${j}: class must be strict|testable|heuristic` });
-          if (typeof witness !== 'string' || !/^(type:|test:|DEVIATION:)/.test(witness)) {
-            issues.push({ entry: i, message: `entry ${i} equation ${j}: witness must start with type:, test:, or DEVIATION:` });
-          } else if (cls === 'testable' && !witness.startsWith('test:')) {
-            issues.push({ entry: i, message: `entry ${i} equation ${j}: testable claim needs a test: witness` });
-          } else if (witness.startsWith('test:') && !testIdExists(witness.slice('test:'.length).trim())) {
+          // Witness labels are optional documentation, never evidence of execution.
+          if (witness !== undefined && typeof witness !== 'string') {
+            issues.push({ entry: i, message: `entry ${i} equation ${j}: witness must be a string when supplied` });
+          } else if (typeof witness === 'string' && witness.startsWith('test:')
+            && testIdExists !== undefined && !testIdExists(witness.slice(5).trim())) {
             issues.push({ entry: i, message: `entry ${i} equation ${j}: test id '${witness.slice(5).trim()}' not found in test files` });
           }
         });

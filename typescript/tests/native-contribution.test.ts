@@ -267,3 +267,20 @@ function typeBoundary() {
   registryCodec.serialize({ kind: 'evidence.v1', text: 'wrong boundary' });
 }
 void typeBoundary;
+
+
+test('typed internal assembly needs neither owner labels nor a duplicate binding validator', () => {
+  const definition = { factor: 3 };
+  const native = defineNativeContribution({
+    definition,
+    project: () => ({ id: 'scale', objects: [{ id: 'scale.value', kind: 'Value' }] }),
+    assemble: (d, value: number) => ({ definition: d, result: value * d.factor }),
+  });
+  assert.ok(!isFailure(native));
+  const composed = composeContributions([native.projection]);
+  assert.ok(!isFailure(composed));
+  const binding = native.assemble(7);
+  assert.ok(!isFailure(binding));
+  assert.equal(binding.definition, definition);
+  assert.equal(binding.result, 21);
+});

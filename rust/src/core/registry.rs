@@ -53,7 +53,10 @@ pub struct Registry {
 
 impl Registry {
     pub fn empty(kind: RegistryKind) -> Self {
-        Registry { kind, entries: Vec::new() }
+        Registry {
+            kind,
+            entries: Vec::new(),
+        }
     }
 
     /// Name → members (discriminant as a one-element list; ports as empty).
@@ -89,16 +92,29 @@ fn valid(kind: RegistryKind, e: &Entry) -> bool {
 }
 
 pub fn parse_registry(kind: RegistryKind, text: &str) -> Result<Registry, Failure> {
-    let raw: serde_json::Value = serde_json::from_str(text).map_err(|_| RegistryFailure::Unreadable.fail(format!("{}: not JSON", kind.as_str())))?;
-    let raw: RawRegistry = serde_json::from_value(raw).map_err(|_| RegistryFailure::Malformed.fail(format!("{}: not an object with version/entries", kind.as_str())))?;
+    let raw: serde_json::Value = serde_json::from_str(text)
+        .map_err(|_| RegistryFailure::Unreadable.fail(format!("{}: not JSON", kind.as_str())))?;
+    let raw: RawRegistry = serde_json::from_value(raw).map_err(|_| {
+        RegistryFailure::Malformed.fail(format!(
+            "{}: not an object with version/entries",
+            kind.as_str()
+        ))
+    })?;
     if raw.version != kind.version() {
-        return Err(RegistryFailure::BadVersion.fail_with(format!("{}: expected {}", kind.as_str(), kind.version()), serde_json::json!({ "actual": raw.version })));
+        return Err(RegistryFailure::BadVersion.fail_with(
+            format!("{}: expected {}", kind.as_str(), kind.version()),
+            serde_json::json!({ "actual": raw.version }),
+        ));
     }
     let mut entries = Vec::with_capacity(raw.entries.len());
     for value in raw.entries {
-        let entry: Entry = serde_json::from_value(value).map_err(|_| RegistryFailure::Malformed.fail(format!("{}: malformed entries", kind.as_str())))?;
+        let entry: Entry = serde_json::from_value(value).map_err(|_| {
+            RegistryFailure::Malformed.fail(format!("{}: malformed entries", kind.as_str()))
+        })?;
         if !valid(kind, &entry) {
-            return Err(RegistryFailure::Malformed.fail(format!("{}: malformed entries", kind.as_str())));
+            return Err(
+                RegistryFailure::Malformed.fail(format!("{}: malformed entries", kind.as_str()))
+            );
         }
         entries.push(entry);
     }
@@ -112,15 +128,30 @@ pub struct Completeness {
     pub members_differ: Vec<String>,
 }
 
-pub fn completeness(registered: &BTreeMap<String, Vec<String>>, declared: &BTreeMap<String, Vec<String>>) -> Completeness {
+pub fn completeness(
+    registered: &BTreeMap<String, Vec<String>>,
+    declared: &BTreeMap<String, Vec<String>>,
+) -> Completeness {
     let sorted = |v: &Vec<String>| {
         let mut s = v.clone();
         s.sort();
         s
     };
     Completeness {
-        missing_from_registry: declared.keys().filter(|k| !registered.contains_key(*k)).cloned().collect(),
-        missing_from_source: registered.keys().filter(|k| !declared.contains_key(*k)).cloned().collect(),
-        members_differ: declared.iter().filter(|(k, v)| registered.get(*k).is_some_and(|r| sorted(r) != sorted(v))).map(|(k, _)| k.clone()).collect(),
+        missing_from_registry: declared
+            .keys()
+            .filter(|k| !registered.contains_key(*k))
+            .cloned()
+            .collect(),
+        missing_from_source: registered
+            .keys()
+            .filter(|k| !declared.contains_key(*k))
+            .cloned()
+            .collect(),
+        members_differ: declared
+            .iter()
+            .filter(|(k, v)| registered.get(*k).is_some_and(|r| sorted(r) != sorted(v)))
+            .map(|(k, _)| k.clone())
+            .collect(),
     }
 }

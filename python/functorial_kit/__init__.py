@@ -36,6 +36,7 @@ from .contributions import (
 )
 from .core import *  # noqa: F403
 from .core import __all__ as _core_all
+from .core.canonical import iter_canonical
 from .example import Counter, InMemoryCounter, KitExample, Nested, kit_example_codec
 from .contribution_compiler import NativeContributionRule, compile_native_contribution
 from .contribution_verification import (
@@ -77,6 +78,7 @@ except ModuleNotFoundError:  # pragma: no cover
 
 __all__ = [
     *_core_all,
+    "iter_canonical",
     "define_contribution",
     "contribution_failures",
     "compose_contributions",

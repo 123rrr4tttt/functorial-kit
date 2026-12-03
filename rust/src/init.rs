@@ -8,7 +8,14 @@ use std::path::Path;
 pub fn scaffold_files(crate_name: &str, kit_dep: &str) -> BTreeMap<String, String> {
     let mut files = BTreeMap::new();
     let mut put = |path: &str, text: String| {
-        files.insert(path.to_string(), if text.ends_with('\n') { text } else { format!("{text}\n") });
+        files.insert(
+            path.to_string(),
+            if text.ends_with('\n') {
+                text
+            } else {
+                format!("{text}\n")
+            },
+        );
     };
     let lib_name = crate_name.replace('-', "_");
 
@@ -49,7 +56,12 @@ pedantic = {{ level = "warn", priority = -1 }}
         }))
         .unwrap_or_default(),
     );
-    for (kind, entries) in [("codecs", serde_json::json!([])), ("vocabularies", serde_json::json!([])), ("failures", serde_json::json!([])), ("ports", serde_json::json!([{ "name": "Counter" }]))] {
+    for (kind, entries) in [
+        ("codecs", serde_json::json!([])),
+        ("vocabularies", serde_json::json!([])),
+        ("failures", serde_json::json!([])),
+        ("ports", serde_json::json!([{ "name": "Counter" }])),
+    ] {
         put(&format!("registries/{kind}.json"), serde_json::to_string_pretty(&serde_json::json!({ "version": format!("kit-registry.{kind}.v1"), "entries": entries })).unwrap_or_default());
     }
     put(
@@ -77,12 +89,18 @@ pedantic = {{ level = "warn", priority = -1 }}
         "src/core/counter.rs",
         "//! Example port. Core: trait only; interpreters live in src/shell.\n\npub trait Counter {\n    fn increment(&mut self, by: i64);\n    fn read(&self) -> i64;\n}\n".to_string(),
     );
-    put("src/shell/mod.rs", "pub mod in_memory_counter;\n".to_string());
+    put(
+        "src/shell/mod.rs",
+        "pub mod in_memory_counter;\n".to_string(),
+    );
     put(
         "src/shell/in_memory_counter.rs",
         "use crate::core::counter::Counter;\n\n#[derive(Default)]\npub struct InMemoryCounter {\n    value: i64,\n}\n\nimpl Counter for InMemoryCounter {\n    fn increment(&mut self, by: i64) {\n        self.value += by;\n    }\n    fn read(&self) -> i64 {\n        self.value\n    }\n}\n".to_string(),
     );
-    put("tests/architecture.rs", "functorial_kit::architecture_gates!(env!(\"CARGO_MANIFEST_DIR\"));\n".to_string());
+    put(
+        "tests/architecture.rs",
+        "functorial_kit::architecture_gates!(env!(\"CARGO_MANIFEST_DIR\"));\n".to_string(),
+    );
     put(
         "tests/counter_laws.rs",
         format!(

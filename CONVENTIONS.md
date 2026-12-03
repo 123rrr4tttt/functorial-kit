@@ -1,8 +1,8 @@
 # Functorial Kit — cross-language conventions (v0)
 
 Every kit (TypeScript, Python, Rust) realizes the same domain objects under the same names.
-This file is the contract the three realizations are checked against; the golden vectors in
-`fixtures/vectors/` are its witness.
+Language-specific integration differences are noted below. The golden vectors in
+`fixtures/vectors/` check the shared primitive representations.
 
 ## Project config — `functorial-kit.json` (project root)
 
@@ -38,7 +38,8 @@ not removed by sync; incompatible semantic changes still require explicit versio
 
 ## Explicit contributions (TypeScript and Python)
 
-A contribution owns an `id`, an authored `owner`, native declarations and an optional factory.
+A contribution has an `id`, native declarations and an optional factory. TypeScript/Python `owner`
+labels on contributions and objects are optional navigation metadata. Neither label enforces runtime authority.
 `defineContribution` / `define_contribution` do not invoke the factory. Composition collects
 all structural issues into a kit Failure before exposing successful assembly. The supplied
 order is authoritative: `dependsOn` / `depends_on` references earlier contributions; object
@@ -53,6 +54,8 @@ checks the callable rule slots, invokes `lower` once, propagates a returned Fail
 and constructs an ordinary native contribution from the lowered definition. That same
 definition is used for projection, explicit assembly and binding validation. Source and
 target are native language types; there is no universal IR or business ontology in the kit.
+`validateBinding` / `validate_binding` is optional: internal construction needs no duplicate validator.
+External/dynamic bindings can provide one.
 Lowering and projection must be pure; compilation never calls assembly, kernels or law
 witnesses. Arbitrary callbacks are trusted code, not a purity sandbox. Programming defects
 propagate rather than being relabeled as domain rejections.
@@ -143,7 +146,7 @@ for distinct payload types without exporting serialization through the catalog b
 consumption. Binding validation checks the project's actual identities and capabilities;
 projection success alone is not runtime permission or law evidence.
 
-Objects carry `{id, kind, owner, references?}`. `kind` is project vocabulary: native types,
+Objects carry `{id, kind, owner?, references?}`. `kind` is project vocabulary: native types,
 Fields and relations can be added without teaching the kit a fixed business ontology. A
 registered object descriptor is not a substitute for its actual native type or implementation.
 Port v1 projections contain only `name`; extra native port metadata is not compared or
@@ -205,15 +208,22 @@ Never rewrite baselines or frozen records to make synchronization succeed.
 
 ## Architecture gates (`kit/arch`)
 
-| Gate | Fails when |
+All languages now run five gate categories. `fakes-run-laws` and `derived-marked` are removed;
+`one-representation` no longer rejects equal enum member sets. Sketch witness labels are
+optional documentation, not proof of test execution.
+
+| Gate | Scope |
 | --- | --- |
-| `import-direction` | a file under `core_paths` imports from `shell_paths`, or from a path containing `/shell/`, `/adapters/`, `/features/` |
-| `no-throw-in-core` | a file under `core_paths` contains `throw` / `raise` / `panic!` / `.unwrap()` / `.expect(` outside a registered boundary; new Python boundaries declare `owner`, permitted `class`, registered `failure_family` (or `none` for a programmer defect), and a `test:` witness |
-| `registry-complete` | a declaration is missing from its registry, or a registry entry has no declaration, or members differ |
-| `one-representation` | two vocabularies or failure families declare the same member set; two codecs share a discriminant |
-| `fakes-run-laws` | a test double for a registered port is not referenced from a file that calls the port law suite for that port |
-| `derived-marked` | an exported `build*|plan*|preflight*|simulate*` function lacks a boxed/dict-compatible marker with `fact_source`, or ABI-preserving `NonAuthoritativeReturn` / `PreparedCommandReturn` / `CanonicalReadReturn` / `AuthoritativeWriteReturn` metadata with a present `test:` witness |
-| `sketch-valid` | `sketches.json` is malformed, or a `test:` witness does not appear in any test file |
+| `import-direction` | Configured source dependency boundaries |
+| `no-throw-in-core` | Unmarked exception/panic boundaries, not runtime permissions |
+| `registry-complete` | Legacy export/source consistency; native catalog entries validate their actual composition instead |
+| `one-representation` | Conflicting codec discriminants, not identical enum members |
+| `sketch-valid` | Structure of explicitly consumed sketch files, not test-source string presence |
+
+TypeScript `scanProject(root, catalog)` and Python `scan_project(root, catalog=...)` skip
+registry/sketch copies. Rust provides `scan_project_with_catalog(root, &catalog)` for a real
+native consumer; its generic scanner keeps the legacy path. JSON exports remain available
+for actual external consumers. TypeScript/Python scaffolds consume a real counter catalog.
 
 Duplicate-helper detection (same helper name in ≥3 files) is reported under `one-representation`
 with severity `report`; it never fails the gate.
@@ -230,8 +240,7 @@ with severity `report`; it never fails the gate.
 
 `shape` is one of: `map-in-context`, `natural-transformation`, `independent-requests`,
 `dependent-sequence`, `traverse`, `views-fold`, `command-adt`, `capability-interface`, `codec`,
-`anchor`, `resource-discipline`, `parameter-family`, `core-upgrade`. A `testable` equation must
-carry a `test:` witness; `change.kind = loss` requires non-empty `declared_loss`.
+`anchor`, `resource-discipline`, `parameter-family`, `core-upgrade`. Witness labels are optional documentation; `change.kind = loss` requires non-empty `declared_loss`.
 
 ## Canonical form (all codecs, anchors, digests)
 
@@ -291,7 +300,8 @@ underscore, to stay snake_case). A declared deviation is a passing test named
 `DEVIATION_DECLARED ...` / `test_DEVIATION_DECLARED__...` / `deviation_declared::...`.
 
 A `test:` witness in `sketches.json` is the law's name string as passed to the suite
-(`"read is idempotent"`), which the gate looks for verbatim in the test files.
+(`"read is idempotent"`), which an explicitly requested reference checker may look for in test files. Default
+architecture scans do not use this string as admission evidence. Actual law callbacks run through the test runner.
 
 ## Golden vectors — `fixtures/vectors/<discriminant>/<case>.json`
 
@@ -301,3 +311,10 @@ A `test:` witness in `sketches.json` is the law's name string as passed to the s
 
 Every kit ships a vector runner. Every kit must pass every vector. Changing a vector is a
 `loss` or `refinement` entry in `CHANGELOG.md`.
+
+
+Rust native contribution metadata can start from `ContributionDeclaration::new(id)`.
+`project` defaults to the declaration, `assemble` to `construct`; `check`,
+`validate_binding`, and `verification` have empty defaults. These remain distinct overridable
+operations for real transformations and external conditions. Projection is not compared
+again to a second owner/version declaration, and owner-label changes do not gate file sync.

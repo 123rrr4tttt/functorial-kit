@@ -28,7 +28,7 @@ contribution_failures = define_failure_family(
 class ContributionObject:
     id: str
     kind: str
-    owner: str
+    owner: str | None = None
     references: tuple[str, ...] = ()
 
 
@@ -62,7 +62,7 @@ class ContributionCatalog:
 @dataclass(frozen=True, slots=True)
 class ContributionSpec(Generic[Context, Binding]):
     id: str
-    owner: str
+    owner: str | None = None
     depends_on: tuple[str, ...] = ()
     objects: tuple[ContributionObject, ...] = ()
     codecs: tuple[ContributionCodec, ...] = ()
@@ -76,7 +76,7 @@ class ContributionSpec(Generic[Context, Binding]):
 @dataclass(frozen=True, slots=True)
 class Contribution(Generic[Context, Binding]):
     id: str
-    owner: str
+    owner: str | None
     depends_on: tuple[str, ...]
     objects: tuple[ContributionObject, ...]
     codecs: tuple[ContributionCodec, ...]
@@ -208,7 +208,7 @@ def compose_contributions(
 
         if not isinstance(contribution.id, str) or not contribution.id:
             issues.append(_issue(source, "contribution id must be a non-empty string"))
-        if not isinstance(contribution.owner, str) or not contribution.owner:
+        if contribution.owner is not None and (not isinstance(contribution.owner, str) or not contribution.owner):
             issues.append(_issue(source, "contribution owner must be a non-empty string"))
         for dependency in contribution.depends_on:
             if not isinstance(dependency, str):
@@ -232,7 +232,7 @@ def compose_contributions(
                 continue
             if not isinstance(obj.kind, str) or not obj.kind:
                 issues.append(_issue(source, f"object {obj.id!r} kind must be a non-empty string"))
-            if not isinstance(obj.owner, str) or not obj.owner:
+            if obj.owner is not None and (not isinstance(obj.owner, str) or not obj.owner):
                 issues.append(_issue(source, f"object {obj.id!r} owner must be a non-empty string"))
             if obj.id in objects_by_id:
                 issues.append(_issue(source, f"duplicate object id {obj.id!r}"))
@@ -311,7 +311,7 @@ def compose_contributions(
     for obj in all_objects:
         for reference in obj.references:
             if isinstance(reference, str) and reference not in objects_by_id:
-                issues.append(_issue(obj.owner, f"object {obj.id!r} references missing object {reference!r}"))
+                issues.append(_issue(obj.id, f"object {obj.id!r} references missing object {reference!r}"))
 
     if issues:
         return contribution_failures.fail(

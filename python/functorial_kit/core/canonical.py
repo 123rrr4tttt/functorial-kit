@@ -3,7 +3,9 @@
 from __future__ import annotations
 
 import hashlib
-from collections.abc import Mapping, Sequence
+import re
+from collections.abc import Iterator, Mapping, Sequence
+from json.encoder import encode_basestring
 
 from .failure import Failure, define_failure_family
 
@@ -20,7 +22,8 @@ codec_failures = define_failure_family(
 
 SAFE_MAX = 2**53 - 1
 
-_SHORT = {'"': '\\"', "\\": "\\\\", "\b": "\\b", "\f": "\\f", "\n": "\\n", "\r": "\\r", "\t": "\\t"}
+_SURROGATES = re.compile("[\ud800-\udfff]")
+_STRING_CHUNK_SIZE = 64 * 1024
 
 
 def code_unit_key(s: str) -> bytes:
@@ -29,53 +32,87 @@ def code_unit_key(s: str) -> bytes:
 
 
 def escape_string(s: str) -> str:
-    out: list[str] = ['"']
-    for ch in s:
-        o = ord(ch)
-        if ch in _SHORT:
-            out.append(_SHORT[ch])
-        elif o < 0x20 or 0xD800 <= o <= 0xDFFF:
-            out.append(f"\\u{o:04x}")
+    # The C JSON encoder preserves non-ASCII characters, including surrogates.
+    # Escape each surrogate code point exactly as before, even paired ones.
+    return _SURROGATES.sub(lambda match: f"\\u{ord(match[0]):04x}", encode_basestring(s))
+
+
+def _iter_string(s: str) -> Iterator[str]:
+    if len(s) <= _STRING_CHUNK_SIZE:
+        yield escape_string(s)
+        return
+    yield '"'
+    for start in range(0, len(s), _STRING_CHUNK_SIZE):
+        yield escape_string(s[start : start + _STRING_CHUNK_SIZE])[1:-1]
+    yield '"'
+
+
+def iter_canonical(value: object, path: str = "$") -> Iterator[str | Failure]:
+    """Yield canonical text in bounded string chunks, or the first Failure.
+
+    A Failure terminates iteration; discard any preceding text in that case.
+    Consumers must exhaust the iterator before publishing a successful result.
+    Chunk boundaries are not part of the canonical form. Keep the input unchanged
+    while consuming the iterator, as with other lazy views of mutable objects.
+    """
+    if value is None:
+        yield "null"
+        return
+    if isinstance(value, bool):
+        yield "true" if value else "false"
+        return
+    if isinstance(value, int):
+        if abs(value) > SAFE_MAX:
+            yield codec_failures.fail("CANONICAL_UNSUPPORTED_VALUE", f"non-safe-integer number at {path}", {"path": path})
         else:
-            out.append(ch)
-    out.append('"')
-    return "".join(out)
+            yield str(value)
+        return
+    if isinstance(value, float):
+        if value != value or value in (float("inf"), float("-inf")) or not value.is_integer() or abs(value) > SAFE_MAX:
+            yield codec_failures.fail("CANONICAL_UNSUPPORTED_VALUE", f"non-safe-integer number at {path}", {"path": path})
+        else:
+            yield str(int(value))
+        return
+    if isinstance(value, str):
+        yield from _iter_string(value)
+        return
+    if isinstance(value, Mapping):
+        yield "{"
+        for index, key in enumerate(sorted(value.keys(), key=code_unit_key)):
+            if not isinstance(key, str):
+                yield codec_failures.fail("CANONICAL_UNSUPPORTED_VALUE", f"non-string key at {path}", {"path": path})
+                return
+            if index:
+                yield ","
+            yield from _iter_string(key)
+            yield ":"
+            for chunk in iter_canonical(value[key], f"{path}.{key}"):
+                yield chunk
+                if isinstance(chunk, Failure):
+                    return
+        yield "}"
+        return
+    if isinstance(value, Sequence):
+        yield "["
+        for i, item in enumerate(value):
+            if i:
+                yield ","
+            for chunk in iter_canonical(item, f"{path}[{i}]"):
+                yield chunk
+                if isinstance(chunk, Failure):
+                    return
+        yield "]"
+        return
+    yield codec_failures.fail("CANONICAL_UNSUPPORTED_VALUE", f"unsupported {type(value).__name__} at {path}", {"path": path})
 
 
 def canonicalize(value: object, path: str = "$") -> str | Failure:
-    if value is None:
-        return "null"
-    if isinstance(value, bool):
-        return "true" if value else "false"
-    if isinstance(value, int):
-        if abs(value) > SAFE_MAX:
-            return codec_failures.fail("CANONICAL_UNSUPPORTED_VALUE", f"non-safe-integer number at {path}", {"path": path})
-        return str(value)
-    if isinstance(value, float):
-        if value != value or value in (float("inf"), float("-inf")) or not value.is_integer() or abs(value) > SAFE_MAX:
-            return codec_failures.fail("CANONICAL_UNSUPPORTED_VALUE", f"non-safe-integer number at {path}", {"path": path})
-        return str(int(value))
-    if isinstance(value, str):
-        return escape_string(value)
-    if isinstance(value, Mapping):
-        parts: list[str] = []
-        for key in sorted(value.keys(), key=code_unit_key):
-            if not isinstance(key, str):
-                return codec_failures.fail("CANONICAL_UNSUPPORTED_VALUE", f"non-string key at {path}", {"path": path})
-            part = canonicalize(value[key], f"{path}.{key}")
-            if isinstance(part, Failure):
-                return part
-            parts.append(f"{escape_string(key)}:{part}")
-        return "{" + ",".join(parts) + "}"
-    if isinstance(value, Sequence):
-        parts = []
-        for i, item in enumerate(value):
-            part = canonicalize(item, f"{path}[{i}]")
-            if isinstance(part, Failure):
-                return part
-            parts.append(part)
-        return "[" + ",".join(parts) + "]"
-    return codec_failures.fail("CANONICAL_UNSUPPORTED_VALUE", f"unsupported {type(value).__name__} at {path}", {"path": path})
+    parts: list[str] = []
+    for chunk in iter_canonical(value, path):
+        if isinstance(chunk, Failure):
+            return chunk
+        parts.append(chunk)
+    return "".join(parts)
 
 
 def sha256_hex(utf8: str) -> str:
@@ -83,5 +120,9 @@ def sha256_hex(utf8: str) -> str:
 
 
 def digest_of(value: object) -> str | Failure:
-    canonical = canonicalize(value)
-    return canonical if isinstance(canonical, Failure) else sha256_hex(canonical)
+    digest = hashlib.sha256()
+    for chunk in iter_canonical(value):
+        if isinstance(chunk, Failure):
+            return chunk
+        digest.update(chunk.encode("utf-8"))
+    return digest.hexdigest()

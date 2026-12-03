@@ -37,7 +37,7 @@ export interface ContributionIssue {
 export interface ContributionObject {
   readonly id: string;
   readonly kind: string;
-  readonly owner: string;
+  readonly owner?: string;
   readonly references?: readonly string[];
 }
 
@@ -63,7 +63,7 @@ export interface ContributionSpec<
   Codecs extends ContributionCodecs = ContributionCodecs,
 > {
   readonly id: string;
-  readonly owner: string;
+  readonly owner?: string;
   readonly dependsOn?: readonly string[];
   readonly objects?: readonly ContributionObject[];
   readonly codecs?: Codecs;
@@ -81,7 +81,7 @@ export interface Contribution<
 > {
   readonly kind: 'kit.contribution.v1';
   readonly id: string;
-  readonly owner: string;
+  readonly owner?: string;
   readonly dependsOn: readonly string[];
   readonly objects: readonly ContributionObject[];
   readonly codecs: Codecs;
@@ -151,10 +151,10 @@ function objects(value: unknown, path: string, issues: ContributionIssue[]): Con
     const owner = raw['owner'];
     if (typeof id !== 'string' || id.length === 0) issues.push(issue('invalid_spec', `${itemPath}.id`, 'must be a non-empty string'));
     if (typeof kind !== 'string' || kind.length === 0) issues.push(issue('invalid_spec', `${itemPath}.kind`, 'must be a non-empty string'));
-    if (typeof owner !== 'string' || owner.length === 0) issues.push(issue('invalid_spec', `${itemPath}.owner`, 'must be a non-empty string'));
+    if (owner !== undefined && (typeof owner !== 'string' || owner.length === 0)) issues.push(issue('invalid_spec', `${itemPath}.owner`, 'must be a non-empty string'));
     const refs = stringArray(raw['references'], `${itemPath}.references`, issues);
-    if (typeof id !== 'string' || typeof kind !== 'string' || typeof owner !== 'string' || refs === undefined) return;
-    result.push(refs.length === 0 ? { id, kind, owner } : { id, kind, owner, references: refs });
+    if (typeof id !== 'string' || typeof kind !== 'string' || (owner !== undefined && typeof owner !== 'string') || refs === undefined) return;
+    result.push({ id, kind, ...(owner === undefined ? {} : { owner }), ...(refs.length === 0 ? {} : { references: refs }) });
   });
   return result;
 }
@@ -186,7 +186,7 @@ function validateSpec(spec: unknown, rootPath = '$'): ContributionIssue[] {
   const issues: ContributionIssue[] = [];
   if (!isRecord(spec)) return [issue('invalid_spec', rootPath, 'must be an object')];
   if (typeof spec['id'] !== 'string' || spec['id'].length === 0) issues.push(issue('invalid_spec', `${rootPath}.id`, 'must be a non-empty string'));
-  if (typeof spec['owner'] !== 'string' || spec['owner'].length === 0) issues.push(issue('invalid_spec', `${rootPath}.owner`, 'must be a non-empty string'));
+  if (spec['owner'] !== undefined && (typeof spec['owner'] !== 'string' || spec['owner'].length === 0)) issues.push(issue('invalid_spec', `${rootPath}.owner`, 'must be a non-empty string'));
   if (spec['factory'] !== undefined && typeof spec['factory'] !== 'function') issues.push(issue('invalid_spec', `${rootPath}.factory`, 'must be a function'));
   const deps = stringArray(spec['dependsOn'], `${rootPath}.dependsOn`, issues);
   const specs = objects(spec['objects'], `${rootPath}.objects`, issues);
@@ -234,7 +234,7 @@ export function defineContribution<
   return {
     kind: 'kit.contribution.v1',
     id: spec.id,
-    owner: spec.owner,
+    ...(spec.owner === undefined ? {} : { owner: spec.owner }),
     dependsOn: spec.dependsOn === undefined ? [] : Array.isArray(spec.dependsOn) ? [...spec.dependsOn] : (spec.dependsOn as never),
     objects: objectIssues.length > 0 || parsedObjects === undefined ? (record['objects'] as never) : parsedObjects,
     codecs: (spec.codecs === undefined ? [] : Array.isArray(spec.codecs) ? [...spec.codecs] : spec.codecs) as unknown as Codecs,
@@ -307,7 +307,7 @@ export function composeContributions<Context = unknown, Binding = unknown>(
   const allObjects = orderedContributions.flatMap((contribution) => contribution.objects);
   const objectIds = new Set<string>();
   for (const object of allObjects) {
-    if (objectIds.has(object.id)) issues.push(issue('duplicate_object', '$.objects', `duplicate object '${object.id}' (${object.owner})`));
+    if (objectIds.has(object.id)) issues.push(issue('duplicate_object', '$.objects', `duplicate object '${object.id}'`));
     objectIds.add(object.id);
   }
   for (const object of allObjects) {

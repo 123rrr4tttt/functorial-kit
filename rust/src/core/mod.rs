@@ -13,5 +13,7 @@ pub use canonical::{canonicalize, code_units, digest_of, sha256_hex, CodecFailur
 pub use codec::{Codec, CodecSpec};
 pub use failure::{Failure, FailureCode};
 pub use fold::{fold_ordered, FoldFailure};
-pub use registry::{completeness, parse_registry, Completeness, Entry, Registry, RegistryFailure, RegistryKind};
+pub use registry::{
+    completeness, parse_registry, Completeness, Entry, Registry, RegistryFailure, RegistryKind,
+};
 pub use vocab::Vocabulary;

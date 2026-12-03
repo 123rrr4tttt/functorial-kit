@@ -23,7 +23,7 @@ export interface NativeContributionRule<
   readonly lower: (source: Source) => Definition | ContributionFailure;
   readonly project: NativeContributionSpec<Definition, Context, Binding, Codecs>['project'];
   readonly assemble: NativeContributionSpec<Definition, Context, Binding, Codecs>['assemble'];
-  readonly validateBinding: NativeContributionSpec<Definition, Context, Binding, Codecs>['validateBinding'];
+  readonly validateBinding?: NativeContributionSpec<Definition, Context, Binding, Codecs>['validateBinding'];
   readonly verification?: NativeContributionSpec<Definition, Context, Binding, Codecs>['verification'];
 }
 
@@ -40,7 +40,7 @@ function ruleIssues(rule: unknown): readonly ContributionIssue[] {
   if (rule['verification'] !== undefined && typeof rule['verification'] !== 'function') {
     issues.push({ code: 'invalid_spec', path: '$.rule.verification', message: 'must be a callable function' });
   }
-  for (const property of ['lower', 'project', 'assemble', 'validateBinding'] as const) {
+  for (const property of ['lower', 'project', 'assemble'] as const) {
     if (typeof rule[property] !== 'function') {
       issues.push({
         code: 'invalid_spec',
@@ -48,6 +48,9 @@ function ruleIssues(rule: unknown): readonly ContributionIssue[] {
         message: 'must be a callable function',
       });
     }
+  }
+  if (rule['validateBinding'] !== undefined && typeof rule['validateBinding'] !== 'function') {
+    issues.push({ code: 'invalid_spec', path: '$.rule.validateBinding', message: 'must be a callable function' });
   }
   return issues;
 }
@@ -76,7 +79,7 @@ export function compileNativeContribution<
     definition,
     project: rule.project,
     assemble: rule.assemble,
-    validateBinding: rule.validateBinding,
+    ...(rule.validateBinding === undefined ? {} : { validateBinding: rule.validateBinding }),
     ...(rule.verification === undefined ? {} : { verification: rule.verification }),
   });
 }

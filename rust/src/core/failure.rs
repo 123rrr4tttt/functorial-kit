@@ -28,11 +28,21 @@ pub trait FailureCode: Copy + fmt::Debug {
     fn code(self) -> &'static str;
 
     fn fail(self, message: impl Into<String>) -> Failure {
-        Failure { family: Self::FAMILY.to_string(), code: self.code().to_string(), message: message.into(), context: None }
+        Failure {
+            family: Self::FAMILY.to_string(),
+            code: self.code().to_string(),
+            message: message.into(),
+            context: None,
+        }
     }
 
     fn fail_with(self, message: impl Into<String>, context: serde_json::Value) -> Failure {
-        Failure { family: Self::FAMILY.to_string(), code: self.code().to_string(), message: message.into(), context: Some(context) }
+        Failure {
+            family: Self::FAMILY.to_string(),
+            code: self.code().to_string(),
+            message: message.into(),
+            context: Some(context),
+        }
     }
 
     fn matches(failure: &Failure) -> bool {

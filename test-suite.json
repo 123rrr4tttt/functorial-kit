@@ -181,13 +181,13 @@
     {
       "id": "python.kernel",
       "cwd": "python",
-      "command": [".venv/bin/python", "-m", "pytest", "-q", "-p", "no:cacheprovider", "tests/test_core.py", "tests/test_arch.py"],
-      "covers": ["python/tests/test_core.py", "python/tests/test_arch.py"],
+      "command": [".venv/bin/python", "-m", "pytest", "-q", "-p", "no:cacheprovider", "tests/test_core.py", "tests/test_arch.py", "tests/test_arch_native_catalog.py"],
+      "covers": ["python/tests/test_core.py", "python/tests/test_arch.py", "python/tests/test_arch_native_catalog.py"],
       "ports": [
         { "name": "workspace:source", "access": "read" },
         { "name": "python:hypothesis-db", "access": "write" }
       ],
-      "evidence": { "reuse": "anchored", "facets": ["suite.engine", "shared.vectors", "python.runtime", "python.common", "python.arch"] }
+      "evidence": { "reuse": "anchored", "facets": ["suite.engine", "shared.vectors", "python.runtime", "python.common", "python.arch", "python.contributions"] }
     },
     {
       "id": "python.contributions",

@@ -39,7 +39,7 @@ class SketchIssue:
     message: str
 
 
-def validate_sketches(text: str, test_id_exists: Callable[[str], bool]) -> list[SketchIssue]:
+def validate_sketches(text: str, test_id_exists: Callable[[str], bool] | None = None) -> list[SketchIssue]:
     try:
         raw = json.loads(text)
     except ValueError:
@@ -68,11 +68,9 @@ def validate_sketches(text: str, test_id_exists: Callable[[str], bool]) -> list[
                     cls, witness = eq.get("class"), eq.get("witness")
                     if not claim_classes.has(cls):
                         issues.append(SketchIssue(i, f"entry {i} equation {j}: class must be strict|testable|heuristic"))
-                    if not isinstance(witness, str) or not witness.startswith(("type:", "test:", "DEVIATION:")):
-                        issues.append(SketchIssue(i, f"entry {i} equation {j}: witness must start with type:, test:, or DEVIATION:"))
-                    elif cls == "testable" and not witness.startswith("test:"):
-                        issues.append(SketchIssue(i, f"entry {i} equation {j}: testable claim needs a test: witness"))
-                    elif witness.startswith("test:") and not test_id_exists(witness[5:].strip()):
+                    if witness is not None and not isinstance(witness, str):
+                        issues.append(SketchIssue(i, f"entry {i} equation {j}: witness must be a string when supplied"))
+                    elif isinstance(witness, str) and witness.startswith("test:") and test_id_exists is not None and not test_id_exists(witness[5:].strip()):
                         issues.append(SketchIssue(i, f"entry {i} equation {j}: test id '{witness[5:].strip()}' not found in test files"))
         change = entry.get("change")
         if change is not None:

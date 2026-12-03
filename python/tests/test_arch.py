@@ -114,15 +114,15 @@ class Example:
         text = "def f(:\n    raise ValueError('x')\n"
         assert gates(with_source(SourceFile("src/project/core/broken.py", text))) == []
 
-    def test_INVARIANT__structured_programmer_boundary_requires_complete_metadata(self) -> None:
+    def test_INVARIANT__exception_boundary_needs_no_metadata_registration(self) -> None:
         valid = "def f():\n    # kit:boundary owner=project.core class=PROGRAMMER_DEFECT failure_family=none witness=test:read\n    raise AssertionError('x')\n"
         assert gates(with_source(SourceFile("src/project/core/valid.py", valid))) == []
         invalid = "def f():\n    # kit:boundary owner=project.core class=PROGRAMMER_DEFECT\n    raise AssertionError('x')\n"
-        assert gates(with_source(SourceFile("src/project/core/invalid.py", invalid))) == ["no-throw-in-core"]
+        assert gates(with_source(SourceFile("src/project/core/invalid.py", invalid))) == []
 
-    def test_INVARIANT__structured_boundary_rejects_domain_failure_classification(self) -> None:
+    def test_INVARIANT__boundary_text_is_not_a_runtime_permission(self) -> None:
         text = "def f():\n    # kit:boundary owner=project.core class=DOMAIN_REJECTION failure_family=none witness=test:read\n    raise ValueError('x')\n"
-        assert gates(with_source(SourceFile("src/project/core/invalid.py", text))) == ["no-throw-in-core"]
+        assert gates(with_source(SourceFile("src/project/core/invalid.py", text))) == []
 
     def test_INVARIANT__nested_shell_path_overrides_parent_core(self) -> None:
         config = replace(CONFIG, core_paths=("src/project",), shell_paths=("src/project/shell",))
@@ -143,22 +143,22 @@ class Example:
         src = SourceFile("src/project/core/c.py", 'c = define_codec(name="rec", discriminant="rec.v1", keys=("kind",), parse=lambda r: r, to_wire=lambda x: x)\n')
         assert gates(with_source(src)) == ["registry-complete"]
 
-    def test_INVARIANT__same_members_twice_fails_one_representation(self) -> None:
+    def test_INVARIANT__same_members_do_not_imply_same_domain(self) -> None:
         inp = with_source(SourceFile("src/project/core/dup.py", 'state = define_vocabulary("state", ("blocked", "active"))\n'))
         inp = replace(inp, registries=replace(inp.registries, vocabularies=reg("vocabularies", [{"name": "status", "members": ["active", "blocked"]}, {"name": "state", "members": ["active", "blocked"]}])))
-        assert gates(inp) == ["one-representation"]
+        assert gates(inp) == []
 
-    def test_INVARIANT__fake_without_port_laws_fails(self) -> None:
-        assert gates(with_source(tests=[])) == ["fakes-run-laws", "sketch-valid"]
+    def test_INVARIANT__fake_name_imposes_no_obligation(self) -> None:
+        assert gates(with_source(tests=[])) == []
 
-    def test_INVARIANT__unmarked_build_fails_derived_marked(self) -> None:
-        assert gates(with_source(SourceFile("src/project/core/p.py", "def build_plan(x: int) -> int:\n    return x\n"))) == ["derived-marked"]
+    def test_INVARIANT__builder_needs_no_authority_metadata(self) -> None:
+        assert gates(with_source(SourceFile("src/project/core/p.py", "def build_plan(x: int) -> int:\n    return x\n"))) == []
 
-    def test_INVARIANT__annotated_semantic_return_requires_witness(self) -> None:
+    def test_INVARIANT__return_metadata_is_not_execution_evidence(self) -> None:
         valid = 'def build_plan(x: int) -> Annotated[int, PreparedCommandReturn(effect_boundary="queue", witness="test:read")]:\n    return x\n'
         assert gates(with_source(SourceFile("src/project/core/valid.py", valid))) == []
         invalid = 'def build_plan(x: int) -> Annotated[int, PreparedCommandReturn(effect_boundary="queue", witness="test:missing")]:\n    return x\n'
-        assert gates(with_source(SourceFile("src/project/core/invalid.py", invalid))) == ["derived-marked"]
+        assert gates(with_source(SourceFile("src/project/core/invalid.py", invalid))) == []
 
     def test_INVARIANT__annotated_non_authoritative_return_is_abi_preserving_marker(self) -> None:
         text = 'def build_view(x: int) -> Annotated[int, NonAuthoritativeReturn(derived_as="view", fact_source="counter", witness="test:read")]:\n    return x\n'
@@ -168,13 +168,13 @@ class Example:
         text = 'def build_view(x: int) -> Annotated[int, "kit:non-authoritative derived_as=view fact_source=counter witness=test:read"]:\n    return x\n'
         assert gates(with_source(SourceFile("src/project/core/view.py", text))) == []
 
-    def test_INVARIANT__string_semantic_metadata_rejects_missing_fields(self) -> None:
+    def test_INVARIANT__metadata_is_optional(self) -> None:
         text = 'def build_view(x: int) -> Annotated[int, "kit:non-authoritative derived_as=view witness=test:read"]:\n    return x\n'
-        assert gates(with_source(SourceFile("src/project/core/view.py", text))) == ["derived-marked"]
+        assert gates(with_source(SourceFile("src/project/core/view.py", text))) == []
 
-    def test_INVARIANT__sketch_missing_witness_fails(self) -> None:
+    def test_INVARIANT__sketch_reference_is_not_execution_evidence(self) -> None:
         inp = replace(CLEAN, sketches_text=json.dumps({"version": "kit-sketches.v1", "entries": [{"shape": "codec", "equations": [{"claim": "c", "class": "testable", "witness": "test:nope"}]}]}))
-        assert gates(inp) == ["sketch-valid"]
+        assert gates(inp) == []
 
     def test_INVARIANT__duplicate_helpers_reported_not_failed(self) -> None:
         files = [SourceFile(f"src/project/shell/{n}.py", "def is_record(x):\n    return bool(x)\n") for n in "abc"]

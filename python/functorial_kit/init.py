@@ -53,32 +53,6 @@ select = ["B", "E", "F", "UP", "TRY"]
             }
         ),
     )
-    put("registries/codecs.json", js({"version": "kit-registry.codecs.v1", "entries": []}))
-    put("registries/vocabularies.json", js({"version": "kit-registry.vocabularies.v1", "entries": []}))
-    put("registries/failures.json", js({"version": "kit-registry.failures.v1", "entries": []}))
-    put("registries/ports.json", js({"version": "kit-registry.ports.v1", "entries": [{"name": "Counter"}]}))
-    put(
-        "sketches.json",
-        js(
-            {
-                "version": "kit-sketches.v1",
-                "entries": [
-                    {
-                        "shape": "capability-interface",
-                        "objects": [{"name": "Counter", "kind": "record", "owner": f"src/{package}/core/counter.py"}],
-                        "operations": [{"name": "increment", "order_depends_on": []}, {"name": "read", "order_depends_on": ["increment"]}],
-                        "equations": [
-                            {"claim": "read twice observes the same value", "class": "testable", "witness": "test:read is idempotent"},
-                            {"claim": "increment(a); increment(b) = increment(b); increment(a)", "class": "testable", "witness": "test:increments commute"},
-                        ],
-                        "failures": [],
-                        "axes": {"open": "interpreters", "closed": "operations"},
-                        "change": {"kind": "extension", "declared_loss": []},
-                    }
-                ],
-            }
-        ),
-    )
     put(f"src/{package}/__init__.py", "")
     put(f"src/{package}/core/__init__.py", "")
     put(f"src/{package}/shell/__init__.py", "")
@@ -108,23 +82,32 @@ class Counter(Protocol):
         return self._value
 ''',
     )
+    put(f"src/{package}/catalog.py", f'''from functorial_kit import ContributionCatalog, ContributionSpec, define_contribution
+from {package}.shell.in_memory_counter import InMemoryCounter
+
+create_counter = InMemoryCounter
+contribution_catalog = ContributionCatalog((define_contribution(
+    ContributionSpec(id="counter", factory=lambda _context: create_counter())
+),))
+''')
     put(
         "tests/test_architecture.py",
-        '''from pathlib import Path
+        f'''from pathlib import Path
 
 from functorial_kit import architecture_gate_tests
+from {package}.catalog import contribution_catalog
 
-TestArchitecture = architecture_gate_tests(Path(__file__).resolve().parent.parent)
+TestArchitecture = architecture_gate_tests(Path(__file__).resolve().parent.parent, catalog=contribution_catalog)
 ''',
     )
     put(
         "tests/test_counter_laws.py",
         f'''from functorial_kit import Idempotent, Ordered, PortLawSpec, port_laws
-from {package}.shell.in_memory_counter import InMemoryCounter
+from {package}.catalog import create_counter
 
 TestCounterLaws = port_laws(
     "Counter",
-    InMemoryCounter,
+    create_counter,
     PortLawSpec(
         idempotent=[Idempotent("read is idempotent", lambda c: c.read())],
         ordered=[

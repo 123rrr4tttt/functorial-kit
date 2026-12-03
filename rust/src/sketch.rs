@@ -38,7 +38,10 @@ pub struct SketchIssue {
 }
 
 fn issue(entry: i64, message: impl Into<String>) -> SketchIssue {
-    SketchIssue { entry, message: message.into() }
+    SketchIssue {
+        entry,
+        message: message.into(),
+    }
 }
 
 #[allow(clippy::too_many_lines)]
@@ -50,7 +53,10 @@ pub fn validate_sketches(text: &str, test_id_exists: &dyn Fn(&str) -> bool) -> V
         return vec![issue(-1, "sketches: not an object")];
     };
     if doc.get("version").and_then(Value::as_str) != Some(SKETCHES_VERSION) {
-        return vec![issue(-1, format!("sketches: expected version {SKETCHES_VERSION}"))];
+        return vec![issue(
+            -1,
+            format!("sketches: expected version {SKETCHES_VERSION}"),
+        )];
     }
     let Some(entries) = doc.get("entries").and_then(Value::as_array) else {
         return vec![issue(-1, "sketches: entries must be an array")];
@@ -77,17 +83,10 @@ pub fn validate_sketches(text: &str, test_id_exists: &dyn Fn(&str) -> bool) -> V
                         if !ClaimClass::has(cls) {
                             issues.push(issue(i, format!("entry {i} equation {j}: class must be strict|testable|heuristic")));
                         }
-                        match witness {
-                            Some(w) if w.starts_with("type:") || w.starts_with("test:") || w.starts_with("DEVIATION:") => {
-                                if cls == "testable" && !w.starts_with("test:") {
-                                    issues.push(issue(i, format!("entry {i} equation {j}: testable claim needs a test: witness")));
-                                } else if let Some(id) = w.strip_prefix("test:") {
-                                    if !test_id_exists(id.trim()) {
-                                        issues.push(issue(i, format!("entry {i} equation {j}: test id '{}' not found in test files", id.trim())));
-                                    }
-                                }
+                        if let Some(id) = witness.and_then(|w| w.strip_prefix("test:")) {
+                            if !test_id_exists(id.trim()) {
+                                issues.push(issue(i, format!("entry {i} equation {j}: test id '{}' not found in test files", id.trim())));
                             }
-                            _ => issues.push(issue(i, format!("entry {i} equation {j}: witness must start with type:, test:, or DEVIATION:"))),
                         }
                     }
                 }
@@ -96,9 +95,20 @@ pub fn validate_sketches(text: &str, test_id_exists: &dyn Fn(&str) -> bool) -> V
         if let Some(change) = entry.get("change") {
             let kind = change.get("kind").and_then(Value::as_str).unwrap_or("");
             if !ChangeKind::has(kind) {
-                issues.push(issue(i, format!("entry {i}: change.kind must be extension|refinement|loss")));
-            } else if kind == "loss" && change.get("declared_loss").and_then(Value::as_array).is_none_or(Vec::is_empty) {
-                issues.push(issue(i, format!("entry {i}: change.kind=loss requires non-empty declared_loss")));
+                issues.push(issue(
+                    i,
+                    format!("entry {i}: change.kind must be extension|refinement|loss"),
+                ));
+            } else if kind == "loss"
+                && change
+                    .get("declared_loss")
+                    .and_then(Value::as_array)
+                    .is_none_or(Vec::is_empty)
+            {
+                issues.push(issue(
+                    i,
+                    format!("entry {i}: change.kind=loss requires non-empty declared_loss"),
+                ));
             }
         }
     }

@@ -66,34 +66,6 @@ export function scaffoldFiles(options: InitOptions): ReadonlyMap<string, string>
       2,
     ),
   );
-  put('registries/codecs.json', JSON.stringify({ version: 'kit-registry.codecs.v1', entries: [] }, null, 2));
-  put('registries/vocabularies.json', JSON.stringify({ version: 'kit-registry.vocabularies.v1', entries: [] }, null, 2));
-  put('registries/failures.json', JSON.stringify({ version: 'kit-registry.failures.v1', entries: [] }, null, 2));
-  put('registries/ports.json', JSON.stringify({ version: 'kit-registry.ports.v1', entries: [{ name: 'Counter' }] }, null, 2));
-  put(
-    'sketches.json',
-    JSON.stringify(
-      {
-        version: 'kit-sketches.v1',
-        entries: [
-          {
-            shape: 'capability-interface',
-            objects: [{ name: 'Counter', kind: 'record', owner: 'src/core/counter.ts' }],
-            operations: [{ name: 'increment', order_depends_on: [] }, { name: 'read', order_depends_on: ['increment'] }],
-            equations: [
-              { claim: 'read twice observes the same value', class: 'testable', witness: 'test:read is idempotent' },
-              { claim: 'increment(a); increment(b) = increment(b); increment(a)', class: 'testable', witness: 'test:increments commute' },
-            ],
-            failures: [],
-            axes: { open: 'interpreters', closed: 'operations' },
-            change: { kind: 'extension', declared_loss: [] },
-          },
-        ],
-      },
-      null,
-      2,
-    ),
-  );
   put(
     'src/core/counter.ts',
     `/** Example port. Core: interface only; interpreters live in src/shell. */
@@ -119,18 +91,30 @@ export class InMemoryCounter implements Counter {
 `,
   );
   put(
+    'src/catalog.ts',
+    `import { defineContribution } from 'functorial-kit';
+import { InMemoryCounter } from './shell/in-memory-counter.ts';
+
+export const createCounter = () => new InMemoryCounter();
+export const contributionCatalog = {
+  contributions: [defineContribution({ id: 'counter', factory: createCounter })],
+};
+`,
+  );
+  put(
     'tests/architecture.test.ts',
     `import { describeArchitectureGates } from 'functorial-kit';
+import { contributionCatalog } from '../src/catalog.ts';
 
-describeArchitectureGates(new URL('..', import.meta.url).pathname);
+describeArchitectureGates(new URL('..', import.meta.url).pathname, contributionCatalog);
 `,
   );
   put(
     'tests/counter.laws.test.ts',
     `import { describePortLaws } from 'functorial-kit';
-import { InMemoryCounter } from '../src/shell/in-memory-counter.ts';
+import { createCounter } from '../src/catalog.ts';
 
-describePortLaws('Counter', () => new InMemoryCounter(), {
+describePortLaws('Counter', createCounter, {
   idempotent: [{ name: 'read is idempotent', run: (c) => c.read() }],
   ordered: [
     {

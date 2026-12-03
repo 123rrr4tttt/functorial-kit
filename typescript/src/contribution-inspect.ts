@@ -19,11 +19,11 @@ export interface InspectIssue {
 
 export interface InspectedContribution {
   readonly id: string;
-  readonly owner: string;
+  readonly owner?: string;
   readonly depends_on: readonly string[];
   readonly dependents: readonly string[];
   readonly objects: readonly {
-    id: string; kind: string; owner: string; references: readonly string[]; referenced_by: readonly string[];
+    id: string; kind: string; owner?: string; references: readonly string[]; referenced_by: readonly string[];
   }[];
   readonly registries: {
     codecs: readonly { name: string; discriminant: string }[];
@@ -175,7 +175,7 @@ function describeContribution(item: AnyContribution, all: readonly AnyContributi
     });
   }
   return {
-    id: item.id, owner: item.owner, depends_on: item.dependsOn, dependents,
+    id: item.id, ...(item.owner === undefined ? {} : { owner: item.owner }), depends_on: item.dependsOn, dependents,
     objects: item.objects.map((object) => ({ ...object, references: object.references ?? [], referenced_by: all.flatMap((contribution) => contribution.objects.filter((other) => other.references?.includes(object.id)).map((other) => other.id)) })),
     registries, factory: { symbol }, witnesses: [...witnesses].sort(),
     source_matches: source.slice(0, LIMIT), test_matches: tests.slice(0, LIMIT),

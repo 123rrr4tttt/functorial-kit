@@ -16,7 +16,10 @@ pub enum Drift {
     #[serde(rename = "NONE")]
     None,
     #[serde(rename = "DRIFT")]
-    Drift { added: Vec<String>, removed: Vec<String> },
+    Drift {
+        added: Vec<String>,
+        removed: Vec<String>,
+    },
 }
 
 fn sorted_unique<I: IntoIterator<Item = S>, S: AsRef<str>>(ids: I) -> Vec<String> {
@@ -29,15 +32,27 @@ fn sorted_unique<I: IntoIterator<Item = S>, S: AsRef<str>>(ids: I) -> Vec<String
 pub fn anchor_of<I: IntoIterator<Item = S>, S: AsRef<str>>(ids: I) -> Anchor {
     let ids = sorted_unique(ids);
     let canonical = canonicalize(&serde_json::json!(ids)).unwrap_or_else(|_| "[]".to_string());
-    Anchor { digest: sha256_hex(&canonical), ids }
+    Anchor {
+        digest: sha256_hex(&canonical),
+        ids,
+    }
 }
 
 pub fn drift_of<I: IntoIterator<Item = S>, S: AsRef<str>>(anchor: &Anchor, current: I) -> Drift {
     let now = sorted_unique(current);
     let before: BTreeSet<&str> = anchor.ids.iter().map(String::as_str).collect();
     let after: BTreeSet<&str> = now.iter().map(String::as_str).collect();
-    let added: Vec<String> = now.iter().filter(|id| !before.contains(id.as_str())).cloned().collect();
-    let removed: Vec<String> = anchor.ids.iter().filter(|id| !after.contains(id.as_str())).cloned().collect();
+    let added: Vec<String> = now
+        .iter()
+        .filter(|id| !before.contains(id.as_str()))
+        .cloned()
+        .collect();
+    let removed: Vec<String> = anchor
+        .ids
+        .iter()
+        .filter(|id| !after.contains(id.as_str()))
+        .cloned()
+        .collect();
     if added.is_empty() && removed.is_empty() {
         Drift::None
     } else {

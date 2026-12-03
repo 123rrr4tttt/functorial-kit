@@ -426,3 +426,14 @@ function compilerTypeBoundary() {
   void wrongResult;
 }
 void compilerTypeBoundary;
+
+
+test('compiled typed construction does not require a redundant validator', () => {
+  const native = compileNativeContribution(4, {
+    lower: (factor: number) => ({ factor }),
+    project: () => ({ id: 'multiply' }),
+    assemble: (definition, value: number) => value * definition.factor,
+  });
+  assert.ok(!isFailure(native));
+  assert.equal(native.assemble(6), 24);
+});

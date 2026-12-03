@@ -12,7 +12,14 @@ fn run_tests(dir: &Path) -> (bool, String) {
         .env_remove("RUSTFLAGS")
         .output()
         .expect("cargo test");
-    (out.status.success(), format!("{}\n{}", String::from_utf8_lossy(&out.stdout), String::from_utf8_lossy(&out.stderr)))
+    (
+        out.status.success(),
+        format!(
+            "{}\n{}",
+            String::from_utf8_lossy(&out.stdout),
+            String::from_utf8_lossy(&out.stderr)
+        ),
+    )
 }
 
 #[test]
@@ -22,14 +29,29 @@ fn invariant_scaffold_is_green_and_seeded_violations_fail() {
     let kit_dep = format!("path = \"{}\"", env!("CARGO_MANIFEST_DIR"));
     functorial_kit::init::write_scaffold(dir, "functorial-project", &kit_dep).expect("scaffold");
     // Reuse the kit's lockfile so `--offline` resolves without touching the network.
-    std::fs::copy(format!("{}/Cargo.lock", env!("CARGO_MANIFEST_DIR")), dir.join("Cargo.lock")).ok();
+    std::fs::copy(
+        format!("{}/Cargo.lock", env!("CARGO_MANIFEST_DIR")),
+        dir.join("Cargo.lock"),
+    )
+    .ok();
 
     let (ok, out) = run_tests(dir);
     assert!(ok, "scaffold must be green:\n{out}");
-    assert!(out.contains("counter::idempotence::read_is_idempotent"), "{out}");
+    assert!(
+        out.contains("counter::idempotence::read_is_idempotent"),
+        "{out}"
+    );
 
-    std::fs::write(dir.join("src/core/bad.rs"), "pub fn f() -> ! {\n    panic!(\"no\")\n}\n").unwrap();
-    std::fs::write(dir.join("src/core/mod.rs"), "pub mod bad;\npub mod counter;\n").unwrap();
+    std::fs::write(
+        dir.join("src/core/bad.rs"),
+        "pub fn f() -> ! {\n    panic!(\"no\")\n}\n",
+    )
+    .unwrap();
+    std::fs::write(
+        dir.join("src/core/mod.rs"),
+        "pub mod bad;\npub mod counter;\n",
+    )
+    .unwrap();
     let (ok, out) = run_tests(dir);
     assert!(!ok);
     assert!(out.contains("no-throw-in-core: 1 new violation"), "{out}");
@@ -37,8 +59,11 @@ fn invariant_scaffold_is_green_and_seeded_violations_fail() {
     std::fs::write(dir.join("src/core/mod.rs"), "pub mod counter;\n").unwrap();
 
     std::fs::write(dir.join("src/shell/stub.rs"), "pub struct StubCounter;\n").unwrap();
-    std::fs::write(dir.join("src/shell/mod.rs"), "pub mod in_memory_counter;\npub mod stub;\n").unwrap();
+    std::fs::write(
+        dir.join("src/shell/mod.rs"),
+        "pub mod in_memory_counter;\npub mod stub;\n",
+    )
+    .unwrap();
     let (ok, out) = run_tests(dir);
-    assert!(!ok);
-    assert!(out.contains("fakes-run-laws: 1 new violation"), "{out}");
+    assert!(ok, "{out}");
 }

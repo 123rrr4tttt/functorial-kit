@@ -30,8 +30,8 @@ export interface NativeContributionSpec<Definition, Context, Binding, Codecs ext
   /** Deterministic projection only; must not perform domain effects. */
   readonly project: (definition: Definition) => ProjectedContributionSpec<Codecs> | ContributionFailure;
   readonly assemble: (definition: Definition, context: Context) => Binding | ContributionFailure;
-  /** Check identities, types and capabilities at the project's native boundary. */
-  readonly validateBinding: (definition: Definition, candidate: unknown) => BindingValidation<Binding>;
+  /** Optional check for external/dynamic bindings; typed internal construction needs no second validator. */
+  readonly validateBinding?: (definition: Definition, candidate: unknown) => BindingValidation<Binding>;
   /** Inert rule-derived obligations; callbacks run only through the test runner. */
   readonly verification?: (
     definition: Definition,
@@ -71,6 +71,7 @@ export function defineNativeContribution<Definition, Context, Binding, Codecs ex
     assemble(context) {
       const candidate = spec.assemble(spec.definition, context);
       if (isFailure(candidate)) return candidate;
+      if (spec.validateBinding === undefined) return candidate;
       const result = spec.validateBinding(spec.definition, candidate);
       if (result.ok) return result.binding;
       return contributionFailures.fail('CONTRIBUTION_INVALID', 'native binding does not match its definition', {

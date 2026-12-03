@@ -33,7 +33,7 @@ class NativeContributionRule(Generic[Source, Definition, Context, Binding]):
     lower: Callable[[Source], Definition | Failure]
     project: Callable[[Definition], ProjectedContributionSpec | Failure]
     assemble: Callable[[Definition, Context], Binding | Failure]
-    validate_binding: Callable[[Definition, object], BindingAccepted[Binding] | BindingRejected]
+    validate_binding: Callable[[Definition, object], BindingAccepted[Binding] | BindingRejected] | None = None
     verification: Callable[[Definition, NativeContribution[Definition, Context, Binding]], ContributionVerification | Failure] | None = None
 
 
@@ -64,10 +64,11 @@ def compile_native_contribution(
             ("$.rule.lower", rule.lower, "lower must be callable"),
             ("$.rule.project", rule.project, "project must be callable"),
             ("$.rule.assemble", rule.assemble, "assemble must be callable"),
-            ("$.rule.validate_binding", rule.validate_binding, "validate_binding must be callable"),
-        )
+                    )
         if not callable(callback)
     )
+    if rule.validate_binding is not None and not callable(rule.validate_binding):
+        return _rule_failure((("$.rule.validate_binding", "validate_binding must be callable"),))
     if slot_issues:
         return _rule_failure(slot_issues)
     if rule.verification is not None and not callable(rule.verification):

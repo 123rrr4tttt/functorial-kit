@@ -27,9 +27,14 @@ pub struct KitConfig {
 }
 
 pub fn parse_config(text: &str) -> Result<KitConfig, Failure> {
-    let raw: serde_json::Value = serde_json::from_str(text).map_err(|_| ConfigFailure::Unreadable.fail("functorial-kit.json is not JSON"))?;
+    let raw: serde_json::Value = serde_json::from_str(text)
+        .map_err(|_| ConfigFailure::Unreadable.fail("functorial-kit.json is not JSON"))?;
     if raw.get("version").and_then(serde_json::Value::as_str) != Some(CONFIG_VERSION) {
-        return Err(ConfigFailure::BadVersion.fail_with(format!("expected {CONFIG_VERSION}"), serde_json::json!({ "actual": raw.get("version") })));
+        return Err(ConfigFailure::BadVersion.fail_with(
+            format!("expected {CONFIG_VERSION}"),
+            serde_json::json!({ "actual": raw.get("version") }),
+        ));
     }
-    serde_json::from_value(raw).map_err(|e| ConfigFailure::Malformed.fail(format!("config fields malformed: {e}")))
+    serde_json::from_value(raw)
+        .map_err(|e| ConfigFailure::Malformed.fail(format!("config fields malformed: {e}")))
 }

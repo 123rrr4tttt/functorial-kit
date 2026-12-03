@@ -35,7 +35,7 @@ class ProjectedContributionSpec:
     """
 
     id: str
-    owner: str
+    owner: str | None = None
     depends_on: tuple[str, ...] = ()
     objects: tuple[ContributionObject, ...] = ()
     codecs: tuple[ContributionCodec, ...] = ()
@@ -66,7 +66,7 @@ class NativeContributionSpec(Generic[Definition, Context, Binding]):
     definition: Definition
     project: Callable[[Definition], ProjectedContributionSpec | Failure]
     assemble: Callable[[Definition, Context], Binding | Failure]
-    validate_binding: Callable[[Definition, object], BindingAccepted[Binding] | BindingRejected]
+    validate_binding: Callable[[Definition, object], BindingAccepted[Binding] | BindingRejected] | None = None
     verification: Callable[[Definition, NativeContribution[Definition, Context, Binding]], ContributionVerification | Failure] | None = None
 
 
@@ -77,14 +77,16 @@ class NativeContribution(Generic[Definition, Context, Binding]):
     definition: Definition
     projection: Contribution[object, object]
     _assembler: Callable[[Definition, Context], Binding | Failure]
-    _validator: Callable[[Definition, object], BindingAccepted[Binding] | BindingRejected]
+    _validator: Callable[[Definition, object], BindingAccepted[Binding] | BindingRejected] | None = None
     verification: ContributionVerification | None = None
 
     def assemble(self, context: Context) -> Binding | Failure:
-        """Explicitly assemble, then validate, the project's native binding."""
+        """Construct the native binding; apply a supplied dynamic-boundary validator if present."""
 
         candidate = self._assembler(self.definition, context)
         if isinstance(candidate, Failure):
+            return candidate
+        if self._validator is None:
             return candidate
         decision = self._validator(self.definition, candidate)
         if isinstance(decision, BindingAccepted):
@@ -158,7 +160,7 @@ def define_native_contribution(
         return _definition_failure("$.project", "project must be callable")
     if not callable(spec.assemble):
         return _definition_failure("$.assemble", "assemble must be callable")
-    if not callable(spec.validate_binding):
+    if spec.validate_binding is not None and not callable(spec.validate_binding):
         return _definition_failure("$.validate_binding", "validate_binding must be callable")
     if spec.verification is not None and not callable(spec.verification):
         return _definition_failure("$.verification", "verification must be callable")

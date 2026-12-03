@@ -9,7 +9,8 @@ from pathlib import Path
 from typing import Any
 
 from ..core.failure import Failure, FailureError
-from ..core.registry import RegistryKind, parse_registry
+from ..contributions import ContributionCatalog
+from ..core.registry import Registry, RegistryKind, parse_registry
 from .config import KitConfig, parse_config
 from .scan import Registries, ScanInput, SourceFile, Violation, gate_names, ratchet, scan_architecture, violation_key
 
@@ -42,7 +43,7 @@ class ProjectScan:
     baseline: tuple[str, ...]
 
 
-def scan_project(root: str | Path) -> ProjectScan:
+def scan_project(root: str | Path, *, catalog: ContributionCatalog | None = None) -> ProjectScan:
     root = Path(root)
     config = parse_config((root / "functorial-kit.json").read_text(encoding="utf-8"))
     if isinstance(config, Failure):
@@ -59,12 +60,13 @@ def scan_project(root: str | Path) -> ProjectScan:
         sources,
         tests,
         Registries(
-            _read_registry(root, config, "codecs"),
-            _read_registry(root, config, "vocabularies"),
-            _read_registry(root, config, "failures"),
-            _read_registry(root, config, "ports"),
+            _read_registry(root, config, "codecs") if catalog is None else Registry("codecs", ()),
+            _read_registry(root, config, "vocabularies") if catalog is None else Registry("vocabularies", ()),
+            _read_registry(root, config, "failures") if catalog is None else Registry("failures", ()),
+            _read_registry(root, config, "ports") if catalog is None else Registry("ports", ()),
         ),
-        sketches_path.read_text(encoding="utf-8") if sketches_path.exists() else None,
+        sketches_path.read_text(encoding="utf-8") if catalog is None and sketches_path.exists() else None,
+        catalog,
     )
     baseline: tuple[str, ...] = ()
     if config.baseline and (root / config.baseline).exists():
@@ -72,9 +74,9 @@ def scan_project(root: str | Path) -> ProjectScan:
     return ProjectScan(config, tuple(scan_architecture(inp)), baseline)
 
 
-def architecture_gate_tests(root: str | Path) -> type:
+def architecture_gate_tests(root: str | Path, *, catalog: ContributionCatalog | None = None) -> type:
     """Return a pytest test class with one test per gate. KIT_ARCH_BASELINE_WRITE=1 rewrites the baseline."""
-    scan = scan_project(root)
+    scan = scan_project(root, catalog=catalog)
     if os.environ.get("KIT_ARCH_BASELINE_WRITE") == "1" and scan.config.baseline:
         keys = sorted({violation_key(v) for v in scan.violations if v.severity == "fail"})
         (Path(root) / scan.config.baseline).write_text(json.dumps(keys, indent=2) + "\n", encoding="utf-8")

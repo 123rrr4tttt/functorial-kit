@@ -8,8 +8,14 @@ pub use serde_json;
 
 /// proptest configuration honoring `KIT_LAW_RUNS`.
 pub fn config() -> proptest::test_runner::Config {
-    let cases = std::env::var("KIT_LAW_RUNS").ok().and_then(|s| s.parse().ok()).unwrap_or(100);
-    proptest::test_runner::Config { cases, ..proptest::test_runner::Config::default() }
+    let cases = std::env::var("KIT_LAW_RUNS")
+        .ok()
+        .and_then(|s| s.parse().ok())
+        .unwrap_or(100);
+    proptest::test_runner::Config {
+        cases,
+        ..proptest::test_runner::Config::default()
+    }
 }
 
 /// Type-guided application so closure parameter types are inferred from the implementation.
@@ -232,17 +238,44 @@ macro_rules! vector_laws {
             fn roundtrip_vectors() {
                 let codec = $codec;
                 let dir = ::std::path::PathBuf::from($dir);
-                let mut files: Vec<_> = ::std::fs::read_dir(&dir).expect("vectors dir").filter_map(Result::ok).map(|e| e.path()).filter(|p| p.extension().is_some_and(|e| e == "json")).collect();
+                let mut files: Vec<_> = ::std::fs::read_dir(&dir)
+                    .expect("vectors dir")
+                    .filter_map(Result::ok)
+                    .map(|e| e.path())
+                    .filter(|p| p.extension().is_some_and(|e| e == "json"))
+                    .collect();
                 files.sort();
                 assert!(!files.is_empty(), "no vectors in {}", dir.display());
                 for file in files {
                     let text = ::std::fs::read_to_string(&file).expect("read vector");
-                    let vector: $crate::laws::serde_json::Value = $crate::laws::serde_json::from_str(&text).expect("vector json");
-                    let parsed = codec.parse(&vector["input"]).unwrap_or_else(|e| panic!("{}: input must parse: {e}", file.display()));
-                    assert_eq!(codec.serialize(&parsed).expect("serialize"), vector["canonical_utf8"].as_str().expect("canonical_utf8"), "{}", file.display());
-                    assert_eq!(codec.digest(&parsed).expect("digest"), vector["sha256"].as_str().expect("sha256"), "{}", file.display());
-                    let canonical: $crate::laws::serde_json::Value = $crate::laws::serde_json::from_str(vector["canonical_utf8"].as_str().expect("canonical_utf8")).expect("canonical json");
-                    assert_eq!(codec.parse(&canonical).expect("parse canonical"), parsed, "{}", file.display());
+                    let vector: $crate::laws::serde_json::Value =
+                        $crate::laws::serde_json::from_str(&text).expect("vector json");
+                    let parsed = codec
+                        .parse(&vector["input"])
+                        .unwrap_or_else(|e| panic!("{}: input must parse: {e}", file.display()));
+                    assert_eq!(
+                        codec.serialize(&parsed).expect("serialize"),
+                        vector["canonical_utf8"].as_str().expect("canonical_utf8"),
+                        "{}",
+                        file.display()
+                    );
+                    assert_eq!(
+                        codec.digest(&parsed).expect("digest"),
+                        vector["sha256"].as_str().expect("sha256"),
+                        "{}",
+                        file.display()
+                    );
+                    let canonical: $crate::laws::serde_json::Value =
+                        $crate::laws::serde_json::from_str(
+                            vector["canonical_utf8"].as_str().expect("canonical_utf8"),
+                        )
+                        .expect("canonical json");
+                    assert_eq!(
+                        codec.parse(&canonical).expect("parse canonical"),
+                        parsed,
+                        "{}",
+                        file.display()
+                    );
                 }
             }
         }

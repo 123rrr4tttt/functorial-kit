@@ -782,3 +782,21 @@ describe('contribution sync safety', () => {
     }
   });
 });
+
+
+it('export CLI needs no owner labels or string-witness registration', async () => {
+  const root = mkdtempSync(join(tmpdir(), 'kit-export-without-labels-'));
+  try {
+    const modulePath = join(root, 'catalog.mjs');
+    writeFileSync(modulePath, `import { defineContribution } from '${new URL('../src/contribution.ts', import.meta.url).pathname}';
+export const contributionCatalog = { contributions: [defineContribution({
+  id: 'plain', objects: [{ id: 'value', kind: 'Value' }],
+  sketches: [{ objectId: 'value', entry: { shape: 'codec', equations: [{ claim: 'roundtrip', class: 'testable', witness: 'test:no-source-registration' }] } }],
+})] };`);
+    const synced = await runContributionCli(['sync', '--catalog', modulePath, '--root', root]);
+    assert.equal(synced.status, 0, JSON.stringify(synced));
+    const checked = await runContributionCli(['check', '--catalog', modulePath, '--root', root]);
+    assert.equal(checked.status, 0, JSON.stringify(checked));
+    assert.equal(existsSync(join(root, 'tests')), false);
+  } finally { rmSync(root, { recursive: true, force: true }); }
+});

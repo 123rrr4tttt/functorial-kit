@@ -1,13 +1,23 @@
-use functorial_kit::arch::{ratchet, scan_architecture, violation_key, GateName, KitConfig, Registries, ScanInput, Severity, SourceFile};
+use functorial_kit::arch::{
+    ratchet, scan_architecture, violation_key, GateName, KitConfig, Registries, ScanInput,
+    Severity, SourceFile,
+};
 use functorial_kit::core::{parse_registry, Registry, RegistryKind, Vocabulary};
 use serde_json::json;
 
 fn reg(kind: RegistryKind, entries: serde_json::Value) -> Registry {
-    parse_registry(kind, &json!({ "version": kind.version(), "entries": entries }).to_string()).unwrap()
+    parse_registry(
+        kind,
+        &json!({ "version": kind.version(), "entries": entries }).to_string(),
+    )
+    .unwrap()
 }
 
 fn src(path: &str, text: &str) -> SourceFile {
-    SourceFile { path: path.to_string(), text: text.to_string() }
+    SourceFile {
+        path: path.to_string(),
+        text: text.to_string(),
+    }
 }
 
 fn clean() -> ScanInput {
@@ -40,7 +50,11 @@ fn clean() -> ScanInput {
 }
 
 fn gates(inp: &ScanInput) -> Vec<&'static str> {
-    let mut g: Vec<&'static str> = scan_architecture(inp).into_iter().filter(|v| v.severity == Severity::Fail).map(|v| v.gate.as_str()).collect();
+    let mut g: Vec<&'static str> = scan_architecture(inp)
+        .into_iter()
+        .filter(|v| v.severity == Severity::Fail)
+        .map(|v| v.gate.as_str())
+        .collect();
     g.sort_unstable();
     g.dedup();
     g
@@ -59,27 +73,72 @@ fn invariant_clean_project() {
 
 #[test]
 fn invariant_core_importing_shell_fails() {
-    assert_eq!(gates(&with_source(vec![src("src/core/bad.rs", "use crate::shell::fake::InMemoryCounter;\n")])), ["import-direction"]);
-    assert_eq!(gates(&with_source(vec![src("src/core/bad2.rs", "use super::super::shell::fake::InMemoryCounter;\n")])), ["import-direction"]);
+    assert_eq!(
+        gates(&with_source(vec![src(
+            "src/core/bad.rs",
+            "use crate::shell::fake::InMemoryCounter;\n"
+        )])),
+        ["import-direction"]
+    );
+    assert_eq!(
+        gates(&with_source(vec![src(
+            "src/core/bad2.rs",
+            "use super::super::shell::fake::InMemoryCounter;\n"
+        )])),
+        ["import-direction"]
+    );
 }
 
 #[test]
 fn invariant_panic_in_core_fails_unless_boundary() {
-    assert_eq!(gates(&with_source(vec![src("src/core/t.rs", "pub fn f() { panic!(\"x\") }\n")])), ["no-throw-in-core"]);
-    assert_eq!(gates(&with_source(vec![src("src/core/t.rs", "pub fn f(x: Option<i64>) -> i64 { x.unwrap() }\n")])), ["no-throw-in-core"]);
-    assert_eq!(gates(&with_source(vec![src("src/core/t.rs", "pub fn f() {\n    // kit:boundary\n    panic!(\"x\")\n}\n")])), Vec::<&str>::new());
-    assert_eq!(gates(&with_source(vec![src("src/core/t.rs", "pub fn f() {}\n#[cfg(test)]\nmod tests { #[test] fn t() { None::<i64>.unwrap(); } }\n")])), Vec::<&str>::new());
+    assert_eq!(
+        gates(&with_source(vec![src(
+            "src/core/t.rs",
+            "pub fn f() { panic!(\"x\") }\n"
+        )])),
+        ["no-throw-in-core"]
+    );
+    assert_eq!(
+        gates(&with_source(vec![src(
+            "src/core/t.rs",
+            "pub fn f(x: Option<i64>) -> i64 { x.unwrap() }\n"
+        )])),
+        ["no-throw-in-core"]
+    );
+    assert_eq!(
+        gates(&with_source(vec![src(
+            "src/core/t.rs",
+            "pub fn f() {\n    // kit:boundary\n    panic!(\"x\")\n}\n"
+        )])),
+        Vec::<&str>::new()
+    );
+    assert_eq!(
+        gates(&with_source(vec![src(
+            "src/core/t.rs",
+            "pub fn f() {}\n#[cfg(test)]\nmod tests { #[test] fn t() { None::<i64>.unwrap(); } }\n"
+        )])),
+        Vec::<&str>::new()
+    );
 }
 
 #[test]
 fn invariant_unregistered_vocabulary_fails() {
-    assert_eq!(gates(&with_source(vec![src("src/core/v.rs", "functorial_kit::vocabulary! { pub enum Mode: \"mode\" { A = \"a\" } }\n")])), ["registry-complete"]);
+    assert_eq!(
+        gates(&with_source(vec![src(
+            "src/core/v.rs",
+            "functorial_kit::vocabulary! { pub enum Mode: \"mode\" { A = \"a\" } }\n"
+        )])),
+        ["registry-complete"]
+    );
 }
 
 #[test]
 fn invariant_members_differ_fails() {
     let mut inp = clean();
-    inp.registries.vocabularies = reg(RegistryKind::Vocabularies, json!([{ "name": "status", "members": ["active", "blocked", "open"] }]));
+    inp.registries.vocabularies = reg(
+        RegistryKind::Vocabularies,
+        json!([{ "name": "status", "members": ["active", "blocked", "open"] }]),
+    );
     assert_eq!(gates(&inp), ["registry-complete"]);
 }
 
@@ -90,37 +149,56 @@ fn invariant_unregistered_codec_fails() {
 }
 
 #[test]
-fn invariant_same_members_twice_fails_one_representation() {
+fn invariant_same_members_do_not_imply_same_domain() {
     let mut inp = with_source(vec![src("src/core/dup.rs", "functorial_kit::vocabulary! { pub enum State: \"state\" { Blocked = \"blocked\", Active = \"active\" } }\n")]);
-    inp.registries.vocabularies = reg(RegistryKind::Vocabularies, json!([{ "name": "status", "members": ["active", "blocked"] }, { "name": "state", "members": ["active", "blocked"] }]));
-    assert_eq!(gates(&inp), ["one-representation"]);
+    inp.registries.vocabularies = reg(
+        RegistryKind::Vocabularies,
+        json!([{ "name": "status", "members": ["active", "blocked"] }, { "name": "state", "members": ["active", "blocked"] }]),
+    );
+    assert_eq!(gates(&inp), Vec::<String>::new());
 }
 
 #[test]
-fn invariant_fake_without_port_laws_fails() {
+fn invariant_fake_name_is_not_a_test_obligation() {
     let mut inp = clean();
     inp.tests.clear();
-    assert_eq!(gates(&inp), ["fakes-run-laws", "sketch-valid"]);
+    assert_eq!(gates(&inp), Vec::<String>::new());
 }
 
 #[test]
-fn invariant_unmarked_build_fails_derived_marked() {
-    assert_eq!(gates(&with_source(vec![src("src/core/p.rs", "pub fn build_plan(x: i64) -> i64 {\n    x\n}\n")])), ["derived-marked"]);
+fn invariant_pure_builder_needs_no_authority_metadata() {
+    assert_eq!(
+        gates(&with_source(vec![src(
+            "src/core/p.rs",
+            "pub fn build_plan(x: i64) -> i64 {\n    x\n}\n"
+        )])),
+        Vec::<String>::new()
+    );
 }
 
 #[test]
-fn invariant_sketch_missing_witness_fails() {
+fn invariant_sketch_reference_is_not_execution_evidence() {
     let mut inp = clean();
     inp.sketches_text = Some(json!({ "version": "kit-sketches.v1", "entries": [{ "shape": "codec", "equations": [{ "claim": "c", "class": "testable", "witness": "test:nope" }] }] }).to_string());
-    assert_eq!(gates(&inp), ["sketch-valid"]);
+    assert_eq!(gates(&inp), Vec::<String>::new());
 }
 
 #[test]
 fn invariant_duplicate_helpers_reported_not_failed() {
-    let files: Vec<SourceFile> = ["a", "b", "c"].iter().map(|n| src(&format!("src/shell/{n}.rs"), "fn is_record(x: bool) -> bool { x }\n")).collect();
+    let files: Vec<SourceFile> = ["a", "b", "c"]
+        .iter()
+        .map(|n| {
+            src(
+                &format!("src/shell/{n}.rs"),
+                "fn is_record(x: bool) -> bool { x }\n",
+            )
+        })
+        .collect();
     let inp = with_source(files);
     assert_eq!(gates(&inp), Vec::<&str>::new());
-    assert!(scan_architecture(&inp).iter().any(|v| v.severity == Severity::Report && v.message.contains("helper 'is_record'")));
+    assert!(scan_architecture(&inp)
+        .iter()
+        .any(|v| v.severity == Severity::Report && v.message.contains("helper 'is_record'")));
 }
 
 #[test]
@@ -131,6 +209,9 @@ fn invariant_ratchet() {
     baseline.push("no-throw-in-core|src/core/gone.rs|`panic!` in core path".into());
     let r = ratchet(&violations, &baseline);
     assert!(r.new_violations.is_empty());
-    assert_eq!(r.stale_baseline, vec!["no-throw-in-core|src/core/gone.rs|`panic!` in core path".to_string()]);
+    assert_eq!(
+        r.stale_baseline,
+        vec!["no-throw-in-core|src/core/gone.rs|`panic!` in core path".to_string()]
+    );
     assert_eq!(violations[0].gate, GateName::NoThrowInCore);
 }

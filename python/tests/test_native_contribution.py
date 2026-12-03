@@ -511,3 +511,17 @@ class TestNativeContribution:
                     validate_binding,
                 )
             )
+
+
+def test_typed_construction_without_owner_or_duplicate_validator():
+    from functorial_kit import NativeContributionSpec, ProjectedContributionSpec, define_native_contribution
+    definition = {"factor": 3}
+    native = define_native_contribution(NativeContributionSpec[dict[str, int], int, tuple[dict[str, int], int]](
+        definition=definition, project=lambda d: ProjectedContributionSpec("scale"),
+        assemble=lambda d, value: (d, value * d["factor"]),
+    ))
+    assert not isinstance(native, Failure)
+    binding = native.assemble(7)
+    assert not isinstance(binding, Failure)
+    assert binding[0] is definition
+    assert binding[1] == 21

@@ -2,7 +2,7 @@
 
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { after, before, describe, it } from 'node:test';
@@ -33,6 +33,8 @@ describe('kit init acceptance', () => {
     assert.equal(r.status, 0, r.out);
     assert.match(r.out, /\[IDEMPOTENCE\] read is idempotent/);
     assert.match(r.out, /\[ROUNDTRIP\]/);
+    assert.equal(existsSync(join(dir, 'registries')), false);
+    assert.equal(existsSync(join(dir, 'sketches.json')), false);
   });
 
   it('[INVARIANT] a throw in core/ fails no-throw-in-core', () => {
@@ -43,11 +45,10 @@ describe('kit init acceptance', () => {
     assert.match(r.out, /no-throw-in-core: 1 new violation/);
   });
 
-  it('[INVARIANT] a fake without describePortLaws fails fakes-run-laws', () => {
+  it('[INVARIANT] a fake name does not impose a separate law registration', () => {
     writeFileSync(join(dir, 'src/shell/stub.ts'), `export class StubCounter { async increment() {} async read() { return 0; } }\n`);
     const r = runTests(dir);
     rmSync(join(dir, 'src/shell/stub.ts'));
-    assert.notEqual(r.status, 0);
-    assert.match(r.out, /fakes-run-laws: 1 new violation/);
+    assert.equal(r.status, 0, r.out);
   });
 });

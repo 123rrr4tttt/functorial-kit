@@ -10,7 +10,9 @@ from dataclasses import dataclass
 from typing import Literal, get_args
 
 from ..core.registry import Registry, completeness
+from ..core.failure import Failure
 from ..core.vocab import define_vocabulary
+from ..contributions import ContributionCatalog, compose_contributions
 from ..sketch import validate_sketches
 from .config import KitConfig
 
@@ -19,8 +21,6 @@ GateName = Literal[
     "no-throw-in-core",
     "registry-complete",
     "one-representation",
-    "fakes-run-laws",
-    "derived-marked",
     "sketch-valid",
 ]
 gate_names = define_vocabulary("kit.arch_gate", get_args(GateName))
@@ -64,6 +64,7 @@ class ScanInput:
     tests: Sequence[SourceFile]
     registries: Registries
     sketches_text: str | None
+    catalog: ContributionCatalog | None = None
 
 
 _RE_IMPORT = re.compile(r"^(?P<indent>[ \t]*)(?:from\s+(?P<mod>[\w.]+)\s+import\b|import\s+(?P<mod2>[\w.]+))", re.M)
@@ -71,31 +72,8 @@ _RE_VOCAB = re.compile(r"define_vocabulary\(\s*['\"]([^'\"]+)['\"]\s*,\s*(\([^)]
 _RE_FAMILY = re.compile(r"define_failure_family\(\s*['\"]([^'\"]+)['\"]\s*,\s*(\([^)]*\)|get_args\((\w+)\))")
 _RE_CODEC = re.compile(r"define_codec\(([\s\S]*?)\bparse\s*=")
 _RE_PORT = re.compile(r"^class\s+([A-Z]\w*)\s*\((?:[\w.]*\bProtocol\b|ABC)\b", re.M)
-_RE_DERIVED = re.compile(r"^def\s+((?:build|plan|preflight|simulate)\w*)\s*\(([^)]*)\)\s*(?:->\s*([^:]+))?:", re.M)
 _RE_HELPER = re.compile(r"^def\s+(_?[a-z]\w*)\s*\(", re.M)
-_RE_PORT_LAWS = re.compile(r"port_laws\(\s*['\"]([^'\"]+)['\"]")
 _RE_BOUNDARY = re.compile(r"#\s*kit:boundary(?:\s+(.*))?$")
-
-_BOUNDARY_CLASSES = frozenset(
-    {
-        "SHELL_BOUNDARY_EXCEPTION",
-        "LEGACY_COMPATIBILITY_EXCEPTION",
-        "PROGRAMMER_DEFECT",
-    }
-)
-_SEMANTIC_RETURN_MARKERS = {
-    "NonAuthoritativeReturn": ("derived_as", "fact_source", "witness"),
-    "PreparedCommandReturn": ("effect_boundary", "witness"),
-    "CanonicalReadReturn": ("canonical_owner", "witness"),
-    "AuthoritativeWriteReturn": ("canonical_writer", "witness"),
-}
-_SEMANTIC_RETURN_TAGS = {
-    "kit:non-authoritative": "NonAuthoritativeReturn",
-    "kit:prepared-command": "PreparedCommandReturn",
-    "kit:canonical-read": "CanonicalReadReturn",
-    "kit:authoritative-write": "AuthoritativeWriteReturn",
-}
-
 
 def _under(path: str, roots: Sequence[str]) -> bool:
     return any(path == r or path.startswith(r.rstrip("/") + "/") for r in roots)
@@ -135,88 +113,6 @@ def _boundary_fields(line: str) -> dict[str, str] | None:
             return {"__invalid__": "empty or duplicate field"}
         fields[key] = value
     return fields
-
-
-def _structured_boundary_error(
-    fields: Mapping[str, str],
-    inp: ScanInput,
-) -> str | None:
-    required = {"owner", "class", "failure_family", "witness"}
-    if "__invalid__" in fields:
-        return fields["__invalid__"]
-    if set(fields) != required:
-        return "fields must be owner,class,failure_family,witness"
-    if fields["class"] not in _BOUNDARY_CLASSES:
-        return "class is not a permitted boundary classification"
-    family = fields["failure_family"]
-    registered = set(inp.registries.failures.members_by_name())
-    if family == "none" and fields["class"] != "PROGRAMMER_DEFECT":
-        return "failure_family=none is only valid for PROGRAMMER_DEFECT"
-    if family != "none" and family not in registered:
-        return "failure_family is not registered"
-    witness = fields["witness"]
-    if not witness.startswith("test:"):
-        return "witness must start with test:"
-    test_text = "\n".join(t.text for t in inp.tests)
-    if witness.removeprefix("test:") not in test_text:
-        return "witness is absent from test sources"
-    return None
-
-
-def _annotation_marker(annotation: str) -> tuple[str, dict[str, str]] | None:
-    try:
-        tree = ast.parse(annotation, mode="eval")
-    except SyntaxError:
-        return None
-    for node in ast.walk(tree):
-        if isinstance(node, ast.Constant) and isinstance(node.value, str) and node.value.startswith("kit:"):
-            try:
-                tokens = shlex.split(node.value)
-            except ValueError:
-                return "NonAuthoritativeReturn", {"__invalid__": "unparseable string metadata"}
-            if not tokens or tokens[0] not in _SEMANTIC_RETURN_TAGS:
-                continue
-            fields: dict[str, str] = {}
-            for token in tokens[1:]:
-                if "=" not in token:
-                    return _SEMANTIC_RETURN_TAGS[tokens[0]], {"__invalid__": "expected key=value string metadata"}
-                key, value = token.split("=", 1)
-                if not key or not value or key in fields:
-                    return _SEMANTIC_RETURN_TAGS[tokens[0]], {"__invalid__": "empty or duplicate string metadata"}
-                fields[key] = value
-            return _SEMANTIC_RETURN_TAGS[tokens[0]], fields
-        if not isinstance(node, ast.Call):
-            continue
-        func = node.func
-        name = func.id if isinstance(func, ast.Name) else func.attr if isinstance(func, ast.Attribute) else ""
-        if name not in _SEMANTIC_RETURN_MARKERS:
-            continue
-        fields: dict[str, str] = {}
-        for keyword in node.keywords:
-            if keyword.arg is None or not isinstance(keyword.value, ast.Constant) or not isinstance(keyword.value.value, str):
-                return name, {"__invalid__": "metadata values must be string literals"}
-            fields[keyword.arg] = keyword.value.value
-        return name, fields
-    return None
-
-
-def _semantic_return_error(annotation: str, tests: Sequence[SourceFile]) -> str | None:
-    marker = _annotation_marker(annotation)
-    if marker is None:
-        return "semantic return marker is absent"
-    name, fields = marker
-    if "__invalid__" in fields:
-        return fields["__invalid__"]
-    required = set(_SEMANTIC_RETURN_MARKERS[name])
-    if set(fields) != required or any(not value for value in fields.values()):
-        return f"{name} requires {','.join(sorted(required))}"
-    witness = fields["witness"]
-    if not witness.startswith("test:"):
-        return "witness must start with test:"
-    test_text = "\n".join(t.text for t in tests)
-    if witness.removeprefix("test:") not in test_text:
-        return "witness is absent from test sources"
-    return None
 
 
 def _literals(s: str) -> tuple[str, ...]:
@@ -327,14 +223,7 @@ def _no_raise_in_core(inp: ScanInput) -> list[Violation]:
                 (fields for candidate in reversed(window_lines) if (fields := _boundary_fields(candidate)) is not None),
                 None,
             )
-            if boundary == {}:
-                # v0 compatibility; new declarations must use structured metadata.
-                continue
             if boundary is not None:
-                error = _structured_boundary_error(boundary, inp)
-                if error is None:
-                    continue
-                out.append(Violation("no-throw-in-core", f.path, line, f"invalid kit:boundary: {error}", "fail"))
                 continue
             out.append(Violation("no-throw-in-core", f.path, line, "raise in core path", "fail"))
     return out
@@ -362,12 +251,6 @@ def _registry_complete(inp: ScanInput, decl: Declarations) -> list[Violation]:
 
 def _one_representation(inp: ScanInput, decl: Declarations) -> list[Violation]:
     out: list[Violation] = []
-    by_members: dict[tuple[str, ...], list[str]] = {}
-    for name, members in [*decl.vocabularies.items(), *decl.failures.items()]:
-        by_members.setdefault(tuple(sorted(members)), []).append(name)
-    for members, names in by_members.items():
-        if len(names) > 1:
-            out.append(Violation("one-representation", "(source)", 0, f"same member set [{','.join(members)}] declared by {', '.join(sorted(names))}", "fail"))
     by_disc: dict[str, list[str]] = {}
     for name, disc in decl.codecs.items():
         by_disc.setdefault(disc, []).append(name)
@@ -384,68 +267,24 @@ def _one_representation(inp: ScanInput, decl: Declarations) -> list[Violation]:
     return out
 
 
-def _fakes_run_laws(inp: ScanInput) -> list[Violation]:
-    out: list[Violation] = []
-    law_text: dict[str, str] = {}
-    for t in inp.tests:
-        for m in _RE_PORT_LAWS.finditer(t.text):
-            law_text[m.group(1)] = law_text.get(m.group(1), "") + "\n" + t.text
-    for e in inp.registries.ports.entries:
-        port = e["name"]
-        re_fake = re.compile(rf"^class\s+((?:Fake|InMemory|Stub){re.escape(port)})\b", re.M)
-        for f in [*inp.sources, *inp.tests]:
-            for m in re_fake.finditer(f.text):
-                if m.group(1) not in law_text.get(port, ""):
-                    out.append(Violation("fakes-run-laws", f.path, _line_of(f.text, m.start()), f"{m.group(1)} is not referenced by any port_laws('{port}', …)", "fail"))
-    return out
-
-
-def _derived_marked(inp: ScanInput) -> list[Violation]:
-    out: list[Violation] = []
-    for f in inp.sources:
-        try:
-            tree = ast.parse(f.text)
-        except SyntaxError:
-            continue
-        for node in tree.body:
-            if not isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
-                continue
-            if node.name.startswith("_") or not node.name.startswith(("build", "plan", "preflight", "simulate")):
-                continue
-            ret = ast.unparse(node.returns) if node.returns is not None else ""
-            body = ast.get_source_segment(f.text, node) or ""
-            if "NonAuthoritativeDict" in ret and "fact_source=" in body:
-                continue
-            if "NonAuthoritative" in ret and re.search(r"\bderived\(", body) and "fact_source=" in body:
-                continue
-            if any(marker in ret for marker in _SEMANTIC_RETURN_MARKERS) or "kit:" in ret:
-                error = _semantic_return_error(ret, inp.tests)
-                if error is None:
-                    continue
-                out.append(Violation("derived-marked", f.path, node.lineno, f"{node.name} has invalid semantic return metadata: {error}", "fail"))
-                continue
-            out.append(Violation("derived-marked", f.path, node.lineno, f"{node.name} returns an unmarked derived value", "fail"))
-    return out
-
-
 def _sketch_valid(inp: ScanInput) -> list[Violation]:
     if inp.sketches_text is None:
         return []
-    test_text = "\n".join(t.text for t in inp.tests)
-    return [Violation("sketch-valid", inp.config.sketches, 0, i.message, "fail") for i in validate_sketches(inp.sketches_text, lambda tid: tid in test_text)]
+    return [Violation("sketch-valid", inp.config.sketches, 0, i.message, "fail") for i in validate_sketches(inp.sketches_text)]
 
 
 def scan_architecture(inp: ScanInput) -> list[Violation]:
-    decl = collect_declarations(inp.sources)
-    found = [
-        *_import_direction(inp),
-        *_no_raise_in_core(inp),
-        *_registry_complete(inp, decl),
-        *_one_representation(inp, decl),
-        *_fakes_run_laws(inp),
-        *_derived_marked(inp),
-        *_sketch_valid(inp),
-    ]
+    found = [*_import_direction(inp), *_no_raise_in_core(inp)]
+    if inp.catalog is not None:
+        if not isinstance(inp.catalog, ContributionCatalog):
+            found.append(Violation("registry-complete", "(catalog)", 0, "expected ContributionCatalog", "fail"))
+        else:
+            composed = compose_contributions(inp.catalog.contributions)
+            if isinstance(composed, Failure):
+                found.append(Violation("registry-complete", "(catalog)", 0, composed.message, "fail"))
+    else:
+        decl = collect_declarations(inp.sources)
+        found.extend([*_registry_complete(inp, decl), *_one_representation(inp, decl), *_sketch_valid(inp)])
     return sorted(found, key=lambda v: (v.gate, v.file, v.line, v.message))
 
 

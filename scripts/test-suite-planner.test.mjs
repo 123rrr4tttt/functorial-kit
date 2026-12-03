@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { mkdtemp, mkdir, readFile, writeFile } from 'node:fs/promises';
+import { mkdtemp, mkdir, readFile, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
@@ -13,6 +13,7 @@ import {
   qualifyKeptTasks,
   reflectSuiteStructure,
   runSuite,
+  selectTaskIds,
   updateEvidence,
   validateManifest,
 } from './test-suite-planner.mjs';
@@ -95,6 +96,30 @@ test('[FAILURE_PRESERVED] coverage must assign every discovered test exactly onc
   await assert.rejects(validateManifest(manifest, root), /unassigned tests: tests\/nested\/second\.test\.mjs/);
 });
 
+test('[SELECTION] only closes prerequisites and preserves independent not_run facts', async () => {
+  const tasks = [
+    { id: 'prepare', cwd: '.', command: [process.execPath, '-e', ''], dependsOn: [], ports: [] },
+    { id: 'selected', cwd: '.', command: [process.execPath, '-e', ''], dependsOn: ['prepare'], ports: [] },
+    { id: 'independent', cwd: '.', command: [process.execPath, '-e', ''], dependsOn: [], ports: [] },
+  ];
+  const reflection = reflectSuiteStructure(tasks);
+  const selected = selectTaskIds(reflection, new Set(['selected']));
+  assert.deepEqual(selected, new Set(['prepare', 'selected']));
+  assert.throws(() => selectTaskIds(reflection, new Set(['missing'])), /unknown task id: missing/);
+  const results = await runSuite(process.cwd(), tasks, 2, { write: () => {}, selected });
+  assert.deepEqual(results.map(({ id, status }) => [id, status]), [
+    ['prepare', 'passed'],
+    ['selected', 'passed'],
+    ['independent', 'not_run'],
+  ]);
+});
+
+test('[SELECTION] planner accepts repeated only values and rejects each unknown id', () => {
+  const reflection = reflectSuiteStructure([{ id: 'present', dependsOn: [], ports: [] }]);
+  assert.deepEqual([...selectTaskIds(reflection, new Set(['present']))], ['present']);
+  assert.throws(() => selectTaskIds(reflection, new Set(['absent'])), /unknown task id: absent/);
+});
+
 test('[IDENTITY] unchanged dependency faces transport a pass; a local change invalidates it', async () => {
   const root = await mkdtemp(join(tmpdir(), 'functorial-suite-anchor-'));
   await mkdir(join(root, 'src'));
@@ -116,6 +141,53 @@ test('[IDENTITY] unchanged dependency faces transport a pass; a local change inv
   await writeFile(join(root, 'src', 'value.txt'), 'second');
   const changed = await computeTaskAnchors(manifest, root);
   assert.deepEqual([...qualifyKeptTasks([task], changed, ledger)], []);
+});
+
+test('[IDENTITY] missing covered tests and dangling symlink targets are unqualifiable', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'functorial-suite-missing-'));
+  await mkdir(join(root, 'tests'));
+  await symlink('../absent-target.test.mjs', join(root, 'tests', 'dangling.test.mjs'));
+  const manifest = {
+    version: 'functorial-test-suite.v2',
+    ports: {},
+    facets: { source: { paths: ['src/missing'] } },
+    coverage: [{ directory: 'tests', prefix: '', suffix: '.test.mjs' }],
+    tasks: [{
+      id: 'local', cwd: '.', command: ['true'], covers: ['tests/dangling.test.mjs'], ports: [],
+      evidence: { reuse: 'anchored', facets: ['source'] },
+    }],
+  };
+  await validateManifest(manifest, root);
+  const anchors = await computeTaskAnchors(manifest, root);
+  assert.equal(anchors.get('local').qualifiable, false);
+  assert.deepEqual(judgeTaskEvidence(manifest.tasks, anchors, { tasks: {} }).get('local'), {
+    status: 'unknown', reason: 'unqualified-reflection',
+  });
+});
+
+test('[IDENTITY] symlink qualification observes target bytes while preserving the link', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'functorial-suite-symlink-'));
+  await mkdir(join(root, 'source'));
+  await mkdir(join(root, 'tests'));
+  await writeFile(join(root, 'source', 'target.txt'), 'first');
+  await symlink('../source/target.txt', join(root, 'tests', 'local.test.mjs'));
+  const manifest = {
+    version: 'functorial-test-suite.v2',
+    ports: {},
+    facets: { source: { paths: ['source/target.txt'] } },
+    coverage: [{ directory: 'tests', prefix: '', suffix: '.test.mjs' }],
+    tasks: [{
+      id: 'local', cwd: '.', command: ['true'], covers: ['tests/local.test.mjs'], ports: [],
+      evidence: { reuse: 'anchored', facets: ['source'] },
+    }],
+  };
+  await validateManifest(manifest, root);
+  const first = await computeTaskAnchors(manifest, root);
+  assert.equal(first.get('local').qualifiable, true);
+  await writeFile(join(root, 'source', 'target.txt'), 'second');
+  const second = await computeTaskAnchors(manifest, root);
+  assert.equal(second.get('local').qualifiable, true);
+  assert.notEqual(first.get('local').anchor, second.get('local').anchor);
 });
 
 test('[LOCALITY] changing one face preserves an independent local witness', async () => {
@@ -222,6 +294,37 @@ test('[FAILURE_PRESERVED] a failure blocks only dependents while independent tas
     ['independent', 'passed'],
   ]);
   assert.deepEqual(results[1].blockedBy, ['fails']);
+});
+
+test('[EVIDENCE] onResult observes a native failure before the next task and deletes its old pass', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'functorial-suite-result-'));
+  const log = join(root, 'events.log');
+  const append = (id) => `fs.appendFileSync(${JSON.stringify(log)}, ${JSON.stringify(`${id}\n`)});`;
+  const tasks = [
+    { id: 'fails', cwd: '.', command: [process.execPath, '-e', `${append('fails')};process.exit(7)`], dependsOn: [], covers: [], ports: [] },
+    { id: 'next', cwd: '.', command: [process.execPath, '-e', append('next')], dependsOn: [], covers: [], ports: [] },
+  ];
+  const manifest = {
+    version: 'functorial-test-suite.v2',
+    ports: {},
+    facets: {},
+    coverage: [],
+    tasks,
+  };
+  const anchors = await computeTaskAnchors(manifest, root);
+  let ledger = updateEvidence({ tasks: {} }, [{ id: 'fails', status: 'passed' }], anchors, '2026-01-01T00:00:00.000Z');
+  let observedBeforeNext;
+  const results = await runSuite(root, tasks, 1, {
+    write: () => {},
+    onResult: async (result) => {
+      if (result.id !== 'fails') return;
+      observedBeforeNext = !(await readFile(log, 'utf8')).includes('next');
+      ledger = updateEvidence(ledger, [result], anchors, '2026-01-02T00:00:00.000Z');
+    },
+  });
+  assert.equal(results[0].status, 'failed');
+  assert.equal(observedBeforeNext, true);
+  assert.equal('fails' in ledger.tasks, false);
 });
 
 test('[IDENTITY] a qualified keep uses no command execution and remains distinguishable from pass', async () => {

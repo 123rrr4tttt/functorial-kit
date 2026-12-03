@@ -22,13 +22,24 @@ pub struct KitExample {
 }
 
 fn bad(field: &str) -> Failure {
-    CodecFailure::InvalidField.fail_with(format!("kit-example: invalid {field}"), serde_json::json!({ "field": field }))
+    CodecFailure::InvalidField.fail_with(
+        format!("kit-example: invalid {field}"),
+        serde_json::json!({ "field": field }),
+    )
 }
 
 fn parse(raw: &Map<String, Value>) -> Result<KitExample, Failure> {
     let id = raw["id"].as_str().ok_or_else(|| bad("id"))?.to_string();
-    let tags = raw["tags"].as_array().ok_or_else(|| bad("tags"))?.iter().map(|t| t.as_str().map(str::to_string).ok_or_else(|| bad("tags"))).collect::<Result<Vec<_>, _>>()?;
-    let count = raw["count"].as_i64().filter(|c| c.unsigned_abs() <= SAFE_MAX).ok_or_else(|| bad("count"))?;
+    let tags = raw["tags"]
+        .as_array()
+        .ok_or_else(|| bad("tags"))?
+        .iter()
+        .map(|t| t.as_str().map(str::to_string).ok_or_else(|| bad("tags")))
+        .collect::<Result<Vec<_>, _>>()?;
+    let count = raw["count"]
+        .as_i64()
+        .filter(|c| c.unsigned_abs() <= SAFE_MAX)
+        .ok_or_else(|| bad("count"))?;
     let nested = raw["nested"].as_object().ok_or_else(|| bad("nested"))?;
     let mut keys: Vec<&str> = nested.keys().map(String::as_str).collect();
     keys.sort_unstable();
@@ -41,11 +52,23 @@ fn parse(raw: &Map<String, Value>) -> Result<KitExample, Failure> {
         Value::String(s) => Some(s.clone()),
         _ => return Err(bad("nested")),
     };
-    Ok(KitExample { kind: "kit-example.v1".to_string(), id, tags, count, nested: Nested { flag, note } })
+    Ok(KitExample {
+        kind: "kit-example.v1".to_string(),
+        id,
+        tags,
+        count,
+        nested: Nested { flag, note },
+    })
 }
 
 pub fn kit_example_codec() -> Codec<KitExample> {
-    Codec::define(CodecSpec { name: "kit-example", discriminant: "kit-example.v1", discriminant_key: None, keys: &["kind", "id", "tags", "count", "nested"], parse })
+    Codec::define(CodecSpec {
+        name: "kit-example",
+        discriminant: "kit-example.v1",
+        discriminant_key: None,
+        keys: &["kind", "id", "tags", "count", "nested"],
+        parse,
+    })
 }
 
 /// Example port used by the scaffold's law suite.
@@ -73,6 +96,18 @@ pub fn arb_kit_example() -> impl proptest::strategy::Strategy<Value = KitExample
     use proptest::prelude::*;
     #[allow(clippy::cast_possible_wrap)]
     let safe = SAFE_MAX as i64;
-    (any::<String>(), proptest::collection::vec(any::<String>(), 0..4), -safe..=safe, any::<bool>(), proptest::option::of(any::<String>()))
-        .prop_map(|(id, tags, count, flag, note)| KitExample { kind: "kit-example.v1".to_string(), id, tags, count, nested: Nested { flag, note } })
+    (
+        any::<String>(),
+        proptest::collection::vec(any::<String>(), 0..4),
+        -safe..=safe,
+        any::<bool>(),
+        proptest::option::of(any::<String>()),
+    )
+        .prop_map(|(id, tags, count, flag, note)| KitExample {
+            kind: "kit-example.v1".to_string(),
+            id,
+            tags,
+            count,
+            nested: Nested { flag, note },
+        })
 }

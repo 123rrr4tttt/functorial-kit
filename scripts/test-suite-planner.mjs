@@ -73,7 +73,7 @@ async function visitMatchingFiles(directory, matches, consume) {
   for (const entry of entries.sort((a, b) => a.name.localeCompare(b.name))) {
     const path = join(directory, entry.name);
     if (entry.isDirectory()) await visitMatchingFiles(path, matches, consume);
-    else if (entry.isFile() && matches(entry.name)) await consume(path);
+    else if ((entry.isFile() || entry.isSymbolicLink()) && matches(entry.name)) await consume(path);
   }
 }
 
@@ -200,30 +200,50 @@ export async function validateManifest(manifest, root) {
   return manifest;
 }
 
-async function snapshotPath(root, declaredPath) {
+async function snapshotPath(root, declaredPath, cache = new Map()) {
   const absolute = resolve(root, declaredPath);
   if (!insideRoot(root, absolute)) throw new Error(`evidence path escapes the suite root: ${declaredPath}`);
-  async function snapshot(path) {
+  async function snapshot(path, visiting) {
     let stat;
     try {
       stat = await lstat(path);
     } catch (error) {
-      if (error?.code === 'ENOENT') return { type: 'missing' };
+      if (error?.code === 'ENOENT') return { type: 'missing', qualified: false };
       throw error;
     }
-    if (stat.isSymbolicLink()) return { type: 'symlink', target: await readlink(path) };
-    if (stat.isFile()) return { type: 'file', digest: createHash('sha256').update(await readFile(path)).digest('hex') };
-    if (stat.isDirectory()) {
+    if (stat.isSymbolicLink()) {
+      const target = await readlink(path);
+      const actualPath = resolve(dirname(path), target);
+      if (visiting.has(actualPath)) return { type: 'symlink', target, qualified: false, cycle: true };
+      const targetSnapshot = await snapshot(actualPath, new Set(visiting).add(actualPath));
+      return {
+        type: 'symlink',
+        target,
+        targetDigest: digest(targetSnapshot),
+        qualified: targetSnapshot.qualified,
+      };
+    }
+    if (cache.has(path) && !visiting.has(path)) return cache.get(path);
+    let value;
+    if (stat.isFile()) {
+      value = { type: 'file', digest: createHash('sha256').update(await readFile(path)).digest('hex'), qualified: true };
+    } else if (stat.isDirectory()) {
       const entries = await readdir(path, { withFileTypes: true });
       const children = [];
       for (const entry of entries.sort((a, b) => a.name.localeCompare(b.name))) {
-        children.push([entry.name, await snapshot(join(path, entry.name))]);
+        const childPath = join(path, entry.name);
+        children.push([entry.name, await snapshot(childPath, new Set(visiting).add(childPath))]);
       }
-      return { type: 'directory', children };
+      value = { type: 'directory', children, qualified: children.every(([, child]) => child.qualified) };
+    } else {
+      value = { type: 'other', mode: stat.mode, qualified: false };
     }
-    return { type: 'other', mode: stat.mode };
+    return value;
   }
-  return { path: declaredPath.split(sep).join('/'), value: await snapshot(absolute) };
+  if (cache.has(absolute)) return { path: declaredPath.split(sep).join('/'), value: await cache.get(absolute) };
+  const pending = snapshot(absolute, new Set([absolute]));
+  cache.set(absolute, pending);
+  return { path: declaredPath.split(sep).join('/'), value: await pending };
 }
 
 function runProbe(root, probe) {
@@ -255,9 +275,11 @@ function runProbe(root, probe) {
 }
 
 export async function computeTaskAnchors(manifest, root) {
+  const snapshots = new Map();
+  const pathSnapshot = (path) => snapshotPath(root, path, snapshots);
   const facetEntries = await Promise.all(Object.entries(manifest.facets).map(async ([id, facet]) => {
     const [paths, probes, checks, reflected] = await Promise.all([
-      Promise.all((facet.paths ?? []).map((path) => snapshotPath(root, path))),
+      Promise.all((facet.paths ?? []).map(pathSnapshot)),
       Promise.all((facet.probes ?? []).map((probe) => runProbe(root, probe))),
       Promise.all((facet.checks ?? []).map((check) => runProbe(root, check))),
       facet.reflect === undefined ? null : runProbe(root, facet.reflect),
@@ -286,14 +308,17 @@ export async function computeTaskAnchors(manifest, root) {
     return [id, {
       digest: digest(observation),
       kind: reflected === null ? 'identity' : 'reflection',
-      qualifiable: reflectionQualified && probes.every((probe) => probe.ok) && checks.every((check) => check.ok),
+      qualifiable: reflectionQualified
+        && paths.every((snapshot) => snapshot.value.qualified)
+        && probes.every((probe) => probe.ok)
+        && checks.every((check) => check.ok),
     }];
   }));
   const facets = new Map(facetEntries);
   const anchors = new Map();
   for (const task of manifest.tasks) {
     const evidence = taskEvidence(task);
-    const covered = await Promise.all(task.covers.map((path) => snapshotPath(root, path)));
+    const covered = await Promise.all(task.covers.map(pathSnapshot));
     const dependencies = (evidence.facets ?? []).map((id) => ({ id, ...facets.get(id) }));
     const identity = {
       schema: EVIDENCE_VERSION,
@@ -312,7 +337,8 @@ export async function computeTaskAnchors(manifest, root) {
     };
     anchors.set(task.id, {
       anchor: digest(identity),
-      qualifiable: dependencies.every((facet) => facet.qualifiable),
+      qualifiable: dependencies.every((facet) => facet.qualifiable)
+        && covered.every((snapshot) => snapshot.value.qualified),
       facets: dependencies.map((facet) => ({ id: facet.id, kind: facet.kind, digest: facet.digest })),
     });
   }
@@ -333,6 +359,26 @@ export function judgeTaskEvidence(tasks, anchors, ledger, fresh = false) {
     else judgments.set(task.id, { status: 'transportable', reason: 'observation-equivalent' });
   }
   return judgments;
+}
+
+export function selectTaskIds(reflection, requested) {
+  const requestedIds = requested instanceof Set ? requested : new Set(requested);
+  const unknown = [...requestedIds].filter((id) => !reflection.nodes.has(id));
+  if (unknown.length > 0) throw new Error(`unknown task id: ${unknown.join(', ')}`);
+  const selected = new Set(requestedIds);
+  let changed = true;
+  while (changed) {
+    changed = false;
+    for (const id of selected) {
+      for (const dependency of reflection.dependencies.get(id) ?? []) {
+        if (!selected.has(dependency)) {
+          selected.add(dependency);
+          changed = true;
+        }
+      }
+    }
+  }
+  return selected;
 }
 
 export function qualifyKeptTasks(tasks, anchors, ledger, fresh = false) {
@@ -404,9 +450,11 @@ export async function writeEvidence(path, ledger) {
   await rename(temporary, path);
 }
 
-export function planWavesFromReflection(reflection, jobs) {
+export function planWavesFromReflection(reflection, jobs, selected = new Set(reflection.nodes.keys())) {
   if (!Number.isInteger(jobs) || jobs < 1) throw new Error('jobs must be a positive integer');
-  const pending = new Set(reflection.nodes.keys());
+  const unknown = [...selected].filter((id) => !reflection.nodes.has(id));
+  if (unknown.length > 0) throw new Error(`unknown task id: ${unknown.join(', ')}`);
+  const pending = new Set(selected);
   const completed = new Set();
   const waves = [];
 
@@ -481,12 +529,15 @@ function runTask(root, task) {
 
 export async function runSuite(root, tasks, jobs, options = {}) {
   const write = options.write ?? ((text) => process.stdout.write(text));
+  const onResult = options.onResult ?? (async () => {});
   const fallbackJudgments = new Map(tasks.map((task) => [task.id, options.keepable?.has(task.id)
     ? { status: 'transportable', reason: 'legacy-keepable' }
     : { status: 'affected', reason: 'legacy-execution' }]));
   const reflection = options.reflection ?? reflectSuiteStructure(tasks, fallbackJudgments);
-  const byId = new Map(tasks.map((task) => [task.id, task]));
-  const pending = new Set(byId.keys());
+  const selected = options.selected ?? new Set(reflection.nodes.keys());
+  const unknownSelection = [...selected].filter((id) => !reflection.nodes.has(id));
+  if (unknownSelection.length > 0) throw new Error(`unknown task id: ${unknownSelection.join(', ')}`);
+  const pending = new Set(selected);
   const running = new Map();
   const results = new Map();
 
@@ -533,15 +584,26 @@ export async function runSuite(root, tasks, jobs, options = {}) {
       const { id, result } = await Promise.race(running.values());
       running.delete(id);
       results.set(id, result);
+      if (['passed', 'failed'].includes(result.status)) await onResult(result);
       write(`\n[${result.status.toUpperCase()}] ${id} (${(result.elapsedMs / 1000).toFixed(2)}s)\n`);
       if (result.output) write(result.output.endsWith('\n') ? result.output : `${result.output}\n`);
     }
   }
+  for (const task of tasks) {
+    if (!results.has(task.id)) results.set(task.id, { id: task.id, status: 'not_run', elapsedMs: 0, output: '' });
+  }
   return tasks.map((task) => results.get(task.id));
 }
 
-function parseArgs(argv) {
-  const options = { manifest: join(DEFAULT_ROOT, 'test-suite.json'), evidence: undefined, plan: false, fresh: false, jobs: undefined };
+function parseArgs(argv, defaultRoot = DEFAULT_ROOT) {
+  const options = {
+    manifest: join(defaultRoot, 'test-suite.json'),
+    evidence: undefined,
+    plan: false,
+    fresh: false,
+    jobs: undefined,
+    only: [],
+  };
   for (let i = 0; i < argv.length; i += 1) {
     const arg = argv[i];
     if (arg === '--plan') options.plan = true;
@@ -549,6 +611,7 @@ function parseArgs(argv) {
     else if (arg === '--manifest') options.manifest = resolve(argv[++i]);
     else if (arg === '--evidence') options.evidence = resolve(argv[++i]);
     else if (arg === '--jobs') options.jobs = Number(argv[++i]);
+    else if (arg === '--only') options.only.push(argv[++i]);
     else throw new Error(`unknown argument: ${arg}`);
   }
   const envJobs = process.env.FUNCTORIAL_TEST_JOBS === undefined ? undefined : Number(process.env.FUNCTORIAL_TEST_JOBS);
@@ -557,8 +620,8 @@ function parseArgs(argv) {
   return options;
 }
 
-async function main() {
-  const options = parseArgs(process.argv.slice(2));
+export async function main(argv = process.argv.slice(2), defaultRoot = DEFAULT_ROOT) {
+  const options = parseArgs(argv, defaultRoot);
   const root = dirname(options.manifest);
   const evidencePath = options.evidence ?? join(root, '.functorial', 'test-evidence.v1.json');
   const manifest = JSON.parse(await readFile(options.manifest, 'utf8'));
@@ -568,6 +631,7 @@ async function main() {
   if (warning) process.stderr.write(`[EVIDENCE] ${warning}\n`);
   const judgments = judgeTaskEvidence(manifest.tasks, anchors, ledger, options.fresh);
   const reflection = reflectSuiteStructure(manifest.tasks, judgments);
+  const selected = selectTaskIds(reflection, new Set(options.only));
   const judgmentIds = (status) => [...judgments].filter(([, judgment]) => judgment.status === status).map(([id]) => id);
 
   if (options.plan) {
@@ -577,7 +641,7 @@ async function main() {
     }
     process.stdout.write(`reflected order edges: ${reflection.orderEdges.length}\n`);
     process.stdout.write(`reflected conflict edges: ${reflection.conflictEdges.length}\n`);
-    for (const [index, wave] of planWavesFromReflection(reflection, options.jobs).entries()) {
+    for (const [index, wave] of planWavesFromReflection(reflection, options.jobs, selected).entries()) {
       process.stdout.write(`execution wave ${index + 1}: ${wave.join(', ')}\n`);
     }
     return;
@@ -585,13 +649,23 @@ async function main() {
 
   const startedAt = Date.now();
   process.stdout.write(`[JUDGMENT] ${judgmentIds('transportable').length} transportable, ${judgmentIds('affected').length} affected, ${judgmentIds('unknown').length} unknown\n`);
-  const results = await runSuite(root, manifest.tasks, options.jobs, { reflection });
-  await writeEvidence(evidencePath, updateEvidence(ledger, results, anchors));
+  let currentLedger = ledger;
+  const results = await runSuite(root, manifest.tasks, options.jobs, {
+    reflection,
+    selected,
+    onResult: async (result) => {
+      if (!['passed', 'failed'].includes(result.status)) return;
+      currentLedger = updateEvidence(currentLedger, [result], anchors, new Date().toISOString());
+      await writeEvidence(evidencePath, currentLedger);
+    },
+  });
+  await writeEvidence(evidencePath, updateEvidence(currentLedger, results, anchors));
   const passed = results.filter((result) => result.status === 'passed').length;
   const kept = results.filter((result) => result.status === 'kept').length;
   const failed = results.filter((result) => result.status === 'failed');
   const blocked = results.filter((result) => result.status === 'blocked');
-  process.stdout.write(`\n[SUMMARY] ${passed} passed, ${kept} kept, ${failed.length} failed, ${blocked.length} blocked, ${((Date.now() - startedAt) / 1000).toFixed(2)}s elapsed\n`);
+  const notRun = results.filter((result) => result.status === 'not_run').length;
+  process.stdout.write(`\n[SUMMARY] ${passed} passed, ${kept} kept, ${failed.length} failed, ${blocked.length} blocked, ${notRun} not run, ${((Date.now() - startedAt) / 1000).toFixed(2)}s elapsed\n`);
   for (const result of blocked) process.stdout.write(`[BLOCKED] ${result.id} by ${result.blockedBy.join(', ')}\n`);
   if (failed.length > 0 || blocked.length > 0) process.exitCode = 1;
 }

@@ -21,5 +21,9 @@ pub struct NonAuthoritative<T> {
 }
 
 pub fn derived<T>(kind: DerivedKind, value: T) -> NonAuthoritative<T> {
-    NonAuthoritative { authoritative: false, derived_as: kind, value }
+    NonAuthoritative {
+        authoritative: false,
+        derived_as: kind,
+        value,
+    }
 }

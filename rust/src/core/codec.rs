@@ -27,7 +27,13 @@ pub struct Codec<T> {
 
 impl<T: Serialize> Codec<T> {
     pub fn define(spec: CodecSpec<T>) -> Self {
-        Codec { name: spec.name, discriminant: spec.discriminant, discriminant_key: spec.discriminant_key.unwrap_or("kind"), keys: spec.keys, parse: spec.parse }
+        Codec {
+            name: spec.name,
+            discriminant: spec.discriminant,
+            discriminant_key: spec.discriminant_key.unwrap_or("kind"),
+            keys: spec.keys,
+            parse: spec.parse,
+        }
     }
 
     pub fn parse(&self, input: &Value) -> Result<T, Failure> {
@@ -46,13 +52,17 @@ impl<T: Serialize> Codec<T> {
         let mut actual: Vec<&str> = map.keys().map(String::as_str).collect();
         actual.sort_unstable();
         if actual != expected {
-            return Err(CodecFailure::InvalidKeys.fail_with(format!("{}: key set mismatch", self.name), serde_json::json!({ "expected": expected, "actual": actual })));
+            return Err(CodecFailure::InvalidKeys.fail_with(
+                format!("{}: key set mismatch", self.name),
+                serde_json::json!({ "expected": expected, "actual": actual }),
+            ));
         }
         (self.parse)(map)
     }
 
     pub fn to_wire(&self, value: &T) -> Result<Value, Failure> {
-        serde_json::to_value(value).map_err(|e| CodecFailure::UnsupportedValue.fail(format!("{}: {e}", self.name)))
+        serde_json::to_value(value)
+            .map_err(|e| CodecFailure::UnsupportedValue.fail(format!("{}: {e}", self.name)))
     }
 
     pub fn serialize(&self, value: &T) -> Result<String, Failure> {

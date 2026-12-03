@@ -20,3 +20,7 @@ rust/target/
 
 # Derived local test evidence (safe to delete; never release authority)
 .functorial/test-evidence.v1.json
+
+# Added by multi-device hygiene
+python/build/
+rust/target-*/

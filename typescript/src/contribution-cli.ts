@@ -2,7 +2,7 @@
 
 import { pathToFileURL } from 'node:url';
 import { resolve } from 'node:path';
-import { checkContributions, syncContributions, testIdExistsFromProject, type ContributionCheckResult } from './contribution-sync.ts';
+import { checkContributions, syncContributions, type ContributionCheckResult } from './contribution-sync.ts';
 import type { ContributionCatalog } from './contribution.ts';
 import { inspectContributions } from './contribution-inspect.ts';
 
@@ -62,9 +62,8 @@ export async function runContributionCli(argv: readonly string[]): Promise<Contr
     const report = inspectContributions(catalog, args.root, args.id, resolve(args.catalog));
     return result(report.ok ? 0 : 1, { ...report, catalog: resolve(args.catalog) });
   }
-  const options = { testIdExists: testIdExistsFromProject(resolve(args.root)) };
   const report: ContributionCheckResult =
-    args.command === 'check' ? checkContributions(catalog, resolve(args.root), options) : syncContributions(catalog, resolve(args.root), options);
+    args.command === 'check' ? checkContributions(catalog, resolve(args.root)) : syncContributions(catalog, resolve(args.root));
   return result(report.ok ? 0 : 1, {
     command: `contributions ${args.command}`,
     catalog: resolve(args.catalog),

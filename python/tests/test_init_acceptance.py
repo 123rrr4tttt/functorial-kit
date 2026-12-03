@@ -31,6 +31,8 @@ def test_INVARIANT__scaffold_is_green(project: Path) -> None:
     code, out = run_tests(project)
     assert code == 0, out
     assert "passed" in out
+    assert not (project / "registries").exists()
+    assert not (project / "sketches.json").exists()
 
 
 def test_INVARIANT__raise_in_core_fails(project: Path) -> None:
@@ -44,12 +46,12 @@ def test_INVARIANT__raise_in_core_fails(project: Path) -> None:
     assert "no-throw-in-core: 1 new violation" in out
 
 
-def test_INVARIANT__fake_without_port_laws_fails(project: Path) -> None:
+def test_INVARIANT__fake_name_imposes_no_registration(project: Path) -> None:
     stub = project / "src/project/shell/stub.py"
     stub.write_text("class StubCounter:\n    def increment(self, by: int) -> None: ...\n    def read(self) -> int:\n        return 0\n")
     try:
         code, out = run_tests(project)
     finally:
         stub.unlink()
-    assert code != 0
-    assert "fakes-run-laws: 1 new violation" in out
+    assert code == 0, out
+    assert "passed" in out

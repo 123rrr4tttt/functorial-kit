@@ -1,5 +1,6 @@
 /** Effect shell for the architecture gates: reads the project, runs the pure scan, registers tests. */
 
+import type { ContributionCatalog } from '../contribution.ts';
 import assert from 'node:assert/strict';
 import { existsSync, readdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
 import { join, relative } from 'node:path';
@@ -39,7 +40,7 @@ export interface ProjectScan {
   readonly baseline: readonly string[];
 }
 
-export function scanProject(root: string): ProjectScan {
+export function scanProject(root: string, catalog?: ContributionCatalog): ProjectScan {
   const configText = readFileSync(join(root, 'functorial-kit.json'), 'utf8');
   const config = parseConfig(configText);
   if (isFailure(config)) throw new Error(`${config.code}: ${config.message}`); // kit:boundary
@@ -52,8 +53,12 @@ export function scanProject(root: string): ProjectScan {
     config,
     sources,
     tests,
-    registries: readRegistries(root, config),
-    sketchesText: existsSync(sketchesPath) ? readFileSync(sketchesPath, 'utf8') : null,
+    registries: catalog === undefined ? readRegistries(root, config) : {
+      codecs: { kind: 'codecs', entries: [] }, vocabularies: { kind: 'vocabularies', entries: [] },
+      failures: { kind: 'failures', entries: [] }, ports: { kind: 'ports', entries: [] },
+    },
+    sketchesText: catalog === undefined && existsSync(sketchesPath) ? readFileSync(sketchesPath, 'utf8') : null,
+    ...(catalog === undefined ? {} : { catalog }),
   };
   const baselinePath = config.baseline === undefined ? null : join(root, config.baseline);
   const baseline = baselinePath !== null && existsSync(baselinePath) ? (JSON.parse(readFileSync(baselinePath, 'utf8')) as string[]) : [];
@@ -61,9 +66,9 @@ export function scanProject(root: string): ProjectScan {
 }
 
 /** Register one node:test per gate. Set KIT_ARCH_BASELINE_WRITE=1 to (re)write the baseline instead. */
-export function describeArchitectureGates(root: string): void {
+export function describeArchitectureGates(root: string, catalog?: ContributionCatalog): void {
   describe('architecture gates', () => {
-    const scan = scanProject(root);
+    const scan = scanProject(root, catalog);
     if (process.env['KIT_ARCH_BASELINE_WRITE'] === '1' && scan.config.baseline !== undefined) {
       const keys = [...new Set(scan.violations.filter((v) => v.severity === 'fail').map(violationKey))].sort();
       writeFileSync(join(root, scan.config.baseline), `${JSON.stringify(keys, null, 2)}\n`);

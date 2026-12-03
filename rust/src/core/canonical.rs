@@ -22,19 +22,32 @@ pub fn code_units(s: &str) -> Vec<u16> {
 }
 
 fn unsupported(path: &str) -> Failure {
-    CodecFailure::UnsupportedValue.fail_with(format!("non-safe-integer number at {path}"), serde_json::json!({ "path": path }))
+    CodecFailure::UnsupportedValue.fail_with(
+        format!("non-safe-integer number at {path}"),
+        serde_json::json!({ "path": path }),
+    )
 }
 
 fn number(n: &serde_json::Number, path: &str) -> Result<String, Failure> {
     if let Some(i) = n.as_i64() {
-        return if i.unsigned_abs() <= SAFE_MAX { Ok(i.to_string()) } else { Err(unsupported(path)) };
+        return if i.unsigned_abs() <= SAFE_MAX {
+            Ok(i.to_string())
+        } else {
+            Err(unsupported(path))
+        };
     }
     if let Some(u) = n.as_u64() {
-        return if u <= SAFE_MAX { Ok(u.to_string()) } else { Err(unsupported(path)) };
+        return if u <= SAFE_MAX {
+            Ok(u.to_string())
+        } else {
+            Err(unsupported(path))
+        };
     }
     match n.as_f64() {
         #[allow(clippy::cast_possible_truncation)]
-        Some(f) if f.is_finite() && f.fract() == 0.0 && f.abs() <= SAFE_MAX as f64 => Ok((f as i64).to_string()),
+        Some(f) if f.is_finite() && f.fract() == 0.0 && f.abs() <= SAFE_MAX as f64 => {
+            Ok((f as i64).to_string())
+        }
         _ => Err(unsupported(path)),
     }
 }
@@ -66,7 +79,11 @@ fn canonicalize_at(value: &Value, path: &str) -> Result<String, Failure> {
             keys.sort_by_key(|k| code_units(k));
             let mut parts = Vec::with_capacity(keys.len());
             for key in keys {
-                parts.push(format!("{}:{}", escape(key), canonicalize_at(&map[key], &format!("{path}.{key}"))?));
+                parts.push(format!(
+                    "{}:{}",
+                    escape(key),
+                    canonicalize_at(&map[key], &format!("{path}.{key}"))?
+                ));
             }
             Ok(format!("{{{}}}", parts.join(",")))
         }
